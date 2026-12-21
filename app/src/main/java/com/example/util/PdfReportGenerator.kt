@@ -11,14 +11,15 @@ import androidx.core.content.res.ResourcesCompat
 import com.example.R
 import com.example.data.AppConstants
 import com.example.data.BillEntity
+import com.example.data.ExpenseEntity
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
 
 object PdfReportGenerator {
-    private const val PAGE_WIDTH = 595 // A4 width in PostScript points
-    private const val PAGE_HEIGHT = 842 // A4 height
-    private const val MARGIN = 32f
+    private const val PAGE_WIDTH = 595
+    private const val PAGE_HEIGHT = 842
+    private const val MARGIN = 30f
 
     private const val NAVY = 0xFF0B2545.toInt()
     private const val ROYAL = 0xFF134074.toInt()
@@ -29,13 +30,16 @@ object PdfReportGenerator {
     private const val TEXT_MUTED = 0xFF475569.toInt()
     private const val GREEN = 0xFF0F766E.toInt()
     private const val AMBER = 0xFFB45309.toInt()
+    private const val ROSE = 0xFFBE123C.toInt()
 
     data class ReportPayload(
         val title: String,
         val periodLabel: String,
         val fileName: String,
         val bills: List<BillEntity>,
-        val language: AppLanguage
+        val expenses: List<ExpenseEntity> = emptyList(),
+        val language: AppLanguage,
+        val isExpenseOnly: Boolean = false
     )
 
     fun writeReportToStream(context: Context, payload: ReportPayload, out: OutputStream) {
@@ -50,373 +54,307 @@ object PdfReportGenerator {
     fun writeReportToCacheFile(context: Context, payload: ReportPayload): File {
         val dir = File(context.cacheDir, "reports").apply { mkdirs() }
         val file = File(dir, payload.fileName)
-        FileOutputStream(file).use { out ->
-            writeReportToStream(context, payload, out)
-        }
+        FileOutputStream(file).use { out -> writeReportToStream(context, payload, out) }
         return file
     }
 
     private fun buildDocument(context: Context, payload: ReportPayload): PdfDocument {
-        val baseTypeface = ResourcesCompat.getFont(context, R.font.hind_siliguri) ?: Typeface.DEFAULT
-        val boldTypeface = Typeface.create(baseTypeface, Typeface.BOLD)
+        val base = ResourcesCompat.getFont(context, R.font.hind_siliguri) ?: Typeface.DEFAULT
+        val bold = Typeface.create(base, Typeface.BOLD)
         val lang = payload.language
-
-        val totalBills = payload.bills.size
-        val uniqueCustomers = payload.bills.map { it.customerId.uppercase() }.distinct().size
-        val totalAmount = payload.bills.sumOf { it.amount }
-        val handedOverAmount = payload.bills.filter { it.isHandedOver }.sumOf { it.amount }
-        val pendingAmount = totalAmount - handedOverAmount
-        val generatedDate = "${FormatUtils.formatDateReadable(FormatUtils.todayIso(), lang)} • ${FormatUtils.formatTimeDisplay(System.currentTimeMillis())}"
+        val generated = "${FormatUtils.formatDateReadable(FormatUtils.todayIso(), lang)} • ${FormatUtils.formatTimeDisplay(System.currentTimeMillis())}"
 
         val pdf = PdfDocument()
         var pageNum = 1
         var page = pdf.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
         var canvas = page.canvas
-        var y = drawHeader(canvas, payload, boldTypeface, baseTypeface, generatedDate, pageNum)
-        y = drawSummaryCards(
-            canvas = canvas,
-            startY = y + 14f,
-            bold = boldTypeface,
-            regular = baseTypeface,
-            totalCustomers = uniqueCustomers,
-            totalBills = totalBills,
-            totalAmount = totalAmount,
-            handedOverAmount = handedOverAmount,
-            pendingAmount = pendingAmount,
-            lang = lang
-        )
-        y = drawTableHeader(canvas, y + 16f, boldTypeface, lang)
+        var y = drawHeader(canvas, payload, bold, base, generated, pageNum)
 
-        val rowHeight = 24f
-        val footerReserve = 52f
+        val footerReserve = 54f
+        val linePaint = Paint().apply { color = BORDER; strokeWidth = 0.7f }
+        val zebraPaint = Paint().apply { color = ICE_BG }
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = base; textSize = 8.8f; color = TEXT_DARK }
+        val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bold; textSize = 8.8f; color = TEXT_DARK }
 
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = baseTypeface
-            textSize = 9.2f
-            color = TEXT_DARK
-        }
-        val boldRowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = boldTypeface
-            textSize = 9.2f
-            color = TEXT_DARK
-        }
-        val linePaint = Paint().apply {
-            color = BORDER
-            strokeWidth = 0.7f
-        }
-        val zebraPaint = Paint().apply {
-            color = ICE_BG
-        }
-
-        val sortedBills = payload.bills.sortedWith(
-            compareBy<BillEntity> { it.collectionDate }.thenBy { it.customerId }
-        )
-
-        if (sortedBills.isEmpty()) {
-            val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = baseTypeface
-                textSize = 11f
-                color = TEXT_MUTED
-                textAlign = Paint.Align.CENTER
-            }
-            canvas.drawText(
-                if (lang == AppLanguage.BANGLA) "এই সময়ের কোনো বিল রেকর্ড নেই।" else "No bill records found for this period.",
-                PAGE_WIDTH / 2f,
-                y + 36f,
-                emptyPaint
-            )
-            y += 56f
-        } else {
-            sortedBills.forEachIndexed { index, bill ->
-                if (y + rowHeight > PAGE_HEIGHT - footerReserve) {
-                    drawFooter(canvas, baseTypeface, generatedDate, pageNum)
-                    pdf.finishPage(page)
-                    pageNum++
-                    page = pdf.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
-                    canvas = page.canvas
-                    y = drawCompactPageHeader(canvas, payload, boldTypeface, baseTypeface, pageNum)
-                    y = drawTableHeader(canvas, y + 10f, boldTypeface, lang)
-                }
-
-                if (index % 2 == 1) {
-                    canvas.drawRect(MARGIN, y, PAGE_WIDTH - MARGIN, y + rowHeight, zebraPaint)
-                }
-                val textY = y + 15.5f
-
-                // Columns: SL(30) | ID(62) | Name(125) | Address(125) | Amount(68) | Date(64) | Status(57)
-                var cx = MARGIN + 4f
-                textPaint.color = TEXT_MUTED
-                canvas.drawText(FormatUtils.formatCount(index + 1, lang), cx, textY, textPaint)
-                cx += 28f
-
-                boldRowPaint.color = NAVY
-                canvas.drawText(truncateText(bill.customerId, 11), cx, textY, boldRowPaint)
-                cx += 62f
-
-                textPaint.color = TEXT_DARK
-                canvas.drawText(truncateText(bill.customerName, 20), cx, textY, textPaint)
-                cx += 122f
-
-                textPaint.color = TEXT_MUTED
-                canvas.drawText(truncateText(bill.address, 20), cx, textY, textPaint)
-                cx += 124f
-
-                boldRowPaint.color = TEXT_DARK
-                canvas.drawText(FormatUtils.formatTaka(bill.amount, lang), cx, textY, boldRowPaint)
-                cx += 68f
-
-                textPaint.color = TEXT_MUTED
-                canvas.drawText(FormatUtils.formatDateSlash(bill.collectionDate, lang), cx, textY, textPaint)
-                cx += 68f
-
-                val statusText = if (bill.isHandedOver) {
-                    if (lang == AppLanguage.BANGLA) "জমা" else "Paid"
-                } else {
-                    if (lang == AppLanguage.BANGLA) "বাকি" else "Due"
-                }
-                boldRowPaint.color = if (bill.isHandedOver) GREEN else AMBER
-                canvas.drawText(statusText, cx, textY, boldRowPaint)
-
-                y += rowHeight
-                canvas.drawLine(MARGIN, y, PAGE_WIDTH - MARGIN, y, linePaint)
-            }
-        }
-
-        // Totals Row
-        if (y + 34f > PAGE_HEIGHT - footerReserve) {
-            drawFooter(canvas, baseTypeface, generatedDate, pageNum)
+        fun nextPage() {
+            drawFooter(canvas, base, generated, pageNum)
             pdf.finishPage(page)
             pageNum++
             page = pdf.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
             canvas = page.canvas
-            y = drawCompactPageHeader(canvas, payload, boldTypeface, baseTypeface, pageNum) + 12f
+            y = drawCompactHeader(canvas, payload, bold, base, pageNum) + 12f
         }
-        val totalBoxPaint = Paint().apply { color = NAVY }
-        canvas.drawRoundRect(RectF(MARGIN, y + 8f, PAGE_WIDTH - MARGIN, y + 36f), 6f, 6f, totalBoxPaint)
-        val totalTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = boldTypeface
-            textSize = 10.5f
-            color = Color.WHITE
-        }
-        val totalLabel = if (lang == AppLanguage.BANGLA) {
-            "সর্বমোট বিল সংগ্রহ (${FormatUtils.formatCount(totalBills, lang)} টি বিল)"
-        } else {
-            "Total Bill Collection ($totalBills Bills)"
-        }
-        canvas.drawText(totalLabel, MARGIN + 12f, y + 26f, totalTextPaint)
-        totalTextPaint.textAlign = Paint.Align.RIGHT
-        canvas.drawText(
-            FormatUtils.formatTaka(totalAmount, lang),
-            PAGE_WIDTH - MARGIN - 12f,
-            y + 26f,
-            totalTextPaint
-        )
 
-        drawFooter(canvas, baseTypeface, generatedDate, pageNum)
+        val totalBillsAmount = payload.bills.sumOf { it.amount }
+        val handedOverAmount = payload.bills.filter { it.isHandedOver }.sumOf { it.amount }
+        val pendingHandover = totalBillsAmount - handedOverAmount
+        val totalExpenseAmount = payload.expenses.sumOf { it.amount }
+        val netBalance = totalBillsAmount - totalExpenseAmount
+
+        if (payload.isExpenseOnly) {
+            y = drawSummaryRow(
+                canvas, y + 12f, bold, base,
+                listOf(
+                    Triple(if (lang == AppLanguage.BANGLA) "মোট খরচ এন্ট্রি" else "Expense Entries", FormatUtils.formatCount(payload.expenses.size, lang), ROYAL),
+                    Triple(if (lang == AppLanguage.BANGLA) "মোট খরচ" else "Total Expense", FormatUtils.formatTaka(totalExpenseAmount, lang), ROSE),
+                    Triple(if (lang == AppLanguage.BANGLA) "ক্যাটাগরি সংখ্যা" else "Categories", FormatUtils.formatCount(payload.expenses.map { it.category }.distinct().size, lang), NAVY),
+                    Triple(if (lang == AppLanguage.BANGLA) "রিপোর্ট সময়" else "Period", truncate(payload.periodLabel, 14), SKY)
+                )
+            )
+            y = drawExpenseSectionHeader(canvas, y + 14f, bold, lang)
+            val rowH = 23f
+            payload.expenses.sortedBy { it.expenseDate }.forEachIndexed { idx, exp ->
+                if (y + rowH > PAGE_HEIGHT - footerReserve) {
+                    nextPage()
+                    y = drawExpenseSectionHeader(canvas, y, bold, lang)
+                }
+                if (idx % 2 == 1) canvas.drawRect(MARGIN, y, PAGE_WIDTH - MARGIN, y + rowH, zebraPaint)
+                val ty = y + 15f
+                var cx = MARGIN + 4f
+                textPaint.color = TEXT_MUTED
+                canvas.drawText(FormatUtils.formatCount(idx + 1, lang), cx, ty, textPaint); cx += 26f
+                boldPaint.color = NAVY
+                canvas.drawText(truncate(exp.category, 18), cx, ty, boldPaint); cx += 112f
+                textPaint.color = TEXT_DARK
+                canvas.drawText(truncate(exp.description, 26), cx, ty, textPaint); cx += 170f
+                textPaint.color = TEXT_MUTED
+                canvas.drawText(FormatUtils.formatDateSlash(exp.expenseDate, lang), cx, ty, textPaint); cx += 72f
+                boldPaint.color = ROSE
+                canvas.drawText(FormatUtils.formatTaka(exp.amount, lang), cx, ty, boldPaint)
+                y += rowH
+                canvas.drawLine(MARGIN, y, PAGE_WIDTH - MARGIN, y, linePaint)
+            }
+            if (y + 38f > PAGE_HEIGHT - footerReserve) nextPage()
+            drawTotalStrip(
+                canvas, y + 10f, bold,
+                if (lang == AppLanguage.BANGLA) "সর্বমোট খরচ" else "Total Expense",
+                FormatUtils.formatTaka(totalExpenseAmount, lang),
+                ROSE
+            )
+        } else {
+            // Combined Bill + Expense + Income/Expense Summary PDF
+            y = drawSummaryRow(
+                canvas, y + 12f, bold, base,
+                listOf(
+                    Triple(if (lang == AppLanguage.BANGLA) "মোট বিল আদায়" else "Total Collection", FormatUtils.formatTaka(totalBillsAmount, lang), NAVY),
+                    Triple(if (lang == AppLanguage.BANGLA) "অফিসে জমা" else "Handed Over", FormatUtils.formatTaka(handedOverAmount, lang), GREEN),
+                    Triple(if (lang == AppLanguage.BANGLA) "মোট খরচ" else "Total Expense", FormatUtils.formatTaka(totalExpenseAmount, lang), ROSE),
+                    Triple(if (lang == AppLanguage.BANGLA) "অবশিষ্ট (আয়−খরচ)" else "Net Remaining", FormatUtils.formatTaka(netBalance, lang), ROYAL)
+                )
+            )
+            y = drawBillTableHeader(canvas, y + 14f, bold, lang)
+            val rowH = 22f
+            val sortedBills = payload.bills.sortedWith(compareBy<BillEntity> { it.collectionDate }.thenBy { it.customerId })
+            if (sortedBills.isEmpty()) {
+                val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    typeface = base; textSize = 10f; color = TEXT_MUTED; textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText(
+                    if (lang == AppLanguage.BANGLA) "কোনো বিল রেকর্ড নেই।" else "No bill records found.",
+                    PAGE_WIDTH / 2f, y + 28f, emptyPaint
+                )
+                y += 42f
+            } else {
+                sortedBills.forEachIndexed { idx, bill ->
+                    if (y + rowH > PAGE_HEIGHT - footerReserve) {
+                        nextPage()
+                        y = drawBillTableHeader(canvas, y, bold, lang)
+                    }
+                    if (idx % 2 == 1) canvas.drawRect(MARGIN, y, PAGE_WIDTH - MARGIN, y + rowH, zebraPaint)
+                    val ty = y + 14.5f
+                    var cx = MARGIN + 4f
+                    textPaint.color = TEXT_MUTED
+                    canvas.drawText(FormatUtils.formatCount(idx + 1, lang), cx, ty, textPaint); cx += 22f
+                    boldPaint.color = NAVY
+                    canvas.drawText(truncate(bill.customerId, 9), cx, ty, boldPaint); cx += 52f
+                    textPaint.color = TEXT_DARK
+                    canvas.drawText(truncate(bill.customerName, 17), cx, ty, textPaint); cx += 102f
+                    textPaint.color = TEXT_MUTED
+                    canvas.drawText(truncate(bill.address, 16), cx, ty, textPaint); cx += 102f
+                    boldPaint.color = TEXT_DARK
+                    canvas.drawText(FormatUtils.formatTaka(bill.amount, lang), cx, ty, boldPaint); cx += 62f
+                    textPaint.color = if (bill.previousPaymentStatus) GREEN else AMBER
+                    canvas.drawText(if (bill.previousPaymentStatus) (if (lang == AppLanguage.BANGLA) "হ্যাঁ" else "Yes") else (if (lang == AppLanguage.BANGLA) "না" else "No"), cx, ty, textPaint); cx += 40f
+                    textPaint.color = TEXT_MUTED
+                    canvas.drawText(FormatUtils.formatDateSlash(bill.collectionDate, lang), cx, ty, textPaint); cx += 68f
+                    boldPaint.color = if (bill.isHandedOver) GREEN else AMBER
+                    canvas.drawText(if (bill.isHandedOver) (if (lang == AppLanguage.BANGLA) "জমা" else "Paid") else (if (lang == AppLanguage.BANGLA) "বাকি" else "Due"), cx, ty, boldPaint)
+                    y += rowH
+                    canvas.drawLine(MARGIN, y, PAGE_WIDTH - MARGIN, y, linePaint)
+                }
+            }
+
+            // Expenses section inside combined PDF
+            if (payload.expenses.isNotEmpty()) {
+                if (y + 68f > PAGE_HEIGHT - footerReserve) nextPage() else y += 14f
+                val secTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bold; textSize = 11f; color = ROSE }
+                canvas.drawText(
+                    if (lang == AppLanguage.BANGLA) "খরচের বিস্তারিত তালিকা (Expense Details)" else "Expense Details",
+                    MARGIN, y + 10f, secTitle
+                )
+                y = drawExpenseSectionHeader(canvas, y + 16f, bold, lang)
+                payload.expenses.sortedBy { it.expenseDate }.forEachIndexed { idx, exp ->
+                    if (y + rowH > PAGE_HEIGHT - footerReserve) {
+                        nextPage()
+                        y = drawExpenseSectionHeader(canvas, y, bold, lang)
+                    }
+                    if (idx % 2 == 1) canvas.drawRect(MARGIN, y, PAGE_WIDTH - MARGIN, y + rowH, zebraPaint)
+                    val ty = y + 14.5f
+                    var cx = MARGIN + 4f
+                    textPaint.color = TEXT_MUTED
+                    canvas.drawText(FormatUtils.formatCount(idx + 1, lang), cx, ty, textPaint); cx += 26f
+                    boldPaint.color = NAVY
+                    canvas.drawText(truncate(exp.category, 18), cx, ty, boldPaint); cx += 112f
+                    textPaint.color = TEXT_DARK
+                    canvas.drawText(truncate(exp.description, 26), cx, ty, textPaint); cx += 170f
+                    textPaint.color = TEXT_MUTED
+                    canvas.drawText(FormatUtils.formatDateSlash(exp.expenseDate, lang), cx, ty, textPaint); cx += 72f
+                    boldPaint.color = ROSE
+                    canvas.drawText(FormatUtils.formatTaka(exp.amount, lang), cx, ty, boldPaint)
+                    y += rowH
+                    canvas.drawLine(MARGIN, y, PAGE_WIDTH - MARGIN, y, linePaint)
+                }
+            }
+
+            // Final Income & Expense Summary Box
+            if (y + 92f > PAGE_HEIGHT - footerReserve) nextPage() else y += 14f
+            val boxRect = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + 78f)
+            canvas.drawRoundRect(boxRect, 8f, 8f, Paint().apply { color = NAVY })
+            val whiteBold = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bold; textSize = 10f; color = Color.WHITE }
+            val lightReg = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = base; textSize = 9.2f; color = 0xFFBAE6FD.toInt() }
+            canvas.drawText(
+                if (lang == AppLanguage.BANGLA) "আয় ও খরচের সারসংক্ষেপ (Income & Expense Summary)" else "Income & Expense Summary",
+                MARGIN + 12f, y + 18f, whiteBold
+            )
+            canvas.drawText(
+                "${if (lang == AppLanguage.BANGLA) "মোট বিল আদায়" else "Total Collection"}: ${FormatUtils.formatTaka(totalBillsAmount, lang)}",
+                MARGIN + 12f, y + 36f, lightReg
+            )
+            canvas.drawText(
+                "${if (lang == AppLanguage.BANGLA) "মোট খরচ" else "Total Expense"}: ${FormatUtils.formatTaka(totalExpenseAmount, lang)}",
+                MARGIN + 200f, y + 36f, lightReg
+            )
+            canvas.drawText(
+                "${if (lang == AppLanguage.BANGLA) "অবশিষ্ট টাকা (আয় − খরচ)" else "Remaining (Income − Expense)"}: ${FormatUtils.formatTaka(netBalance, lang)}",
+                MARGIN + 360f, y + 36f, whiteBold
+            )
+            canvas.drawText(
+                "${if (lang == AppLanguage.BANGLA) "অফিসে জমা" else "Office Handed Over"}: ${FormatUtils.formatTaka(handedOverAmount, lang)}",
+                MARGIN + 12f, y + 58f, lightReg
+            )
+            canvas.drawText(
+                "${if (lang == AppLanguage.BANGLA) "অফিসে বাকি" else "Pending Handover"}: ${FormatUtils.formatTaka(pendingHandover, lang)}",
+                MARGIN + 200f, y + 58f, lightReg
+            )
+        }
+
+        drawFooter(canvas, base, generated, pageNum)
         pdf.finishPage(page)
         return pdf
     }
 
     private fun drawHeader(
-        canvas: Canvas,
-        payload: ReportPayload,
-        bold: Typeface,
-        regular: Typeface,
-        generatedDate: String,
-        pageNum: Int
+        canvas: Canvas, payload: ReportPayload, bold: Typeface, regular: Typeface, generated: String, pageNum: Int
     ): Float {
-        val headerHeight = 82f
-        val bg = Paint().apply { color = NAVY }
-        canvas.drawRoundRect(RectF(MARGIN, MARGIN, PAGE_WIDTH - MARGIN, MARGIN + headerHeight), 10f, 10f, bg)
+        val h = 78f
+        canvas.drawRoundRect(RectF(MARGIN, MARGIN, PAGE_WIDTH - MARGIN, MARGIN + h), 10f, 10f, Paint().apply { color = NAVY })
+        canvas.drawRect(MARGIN, MARGIN + h - 5f, PAGE_WIDTH - MARGIN, MARGIN + h, Paint().apply { color = SKY })
 
-        val accent = Paint().apply { color = SKY }
-        canvas.drawRect(MARGIN, MARGIN + headerHeight - 5f, PAGE_WIDTH - MARGIN, MARGIN + headerHeight, accent)
+        val title = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bold; textSize = 17.5f; color = Color.WHITE }
+        canvas.drawText("${AppConstants.APP_NAME} — ${payload.title}", MARGIN + 14f, MARGIN + 30f, title)
 
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = bold
-            textSize = 19f
-            color = Color.WHITE
-        }
-        canvas.drawText("${AppConstants.APP_NAME} — ${payload.title}", MARGIN + 16f, MARGIN + 34f, titlePaint)
+        val sub = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = regular; textSize = 10f; color = 0xFFBAE6FD.toInt() }
+        canvas.drawText(payload.periodLabel, MARGIN + 14f, MARGIN + 49f, sub)
 
-        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = regular
-            textSize = 10.5f
-            color = 0xFFBAE6FD.toInt()
-        }
-        canvas.drawText(payload.periodLabel, MARGIN + 16f, MARGIN + 55f, subPaint)
+        val meta = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = regular; textSize = 8.4f; color = 0xFFE2E8F0.toInt() }
+        canvas.drawText("${AppConstants.DEVELOPER_LOCATION}  •  Contact: ${AppConstants.DEVELOPER_CONTACT}", MARGIN + 14f, MARGIN + 65f, meta)
 
-        val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = regular
-            textSize = 8.5f
-            color = 0xFFE2E8F0.toInt()
-        }
-        canvas.drawText(AppConstants.DEVELOPER_LOCATION, MARGIN + 16f, MARGIN + 70f, metaPaint)
-
-        val rightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = regular
-            textSize = 8.5f
-            color = 0xFFCBD5E1.toInt()
-            textAlign = Paint.Align.RIGHT
-        }
-        canvas.drawText(generatedDate, PAGE_WIDTH - MARGIN - 14f, MARGIN + 55f, rightPaint)
-        canvas.drawText("Page $pageNum", PAGE_WIDTH - MARGIN - 14f, MARGIN + 70f, rightPaint)
-
-        return MARGIN + headerHeight
+        val right = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = regular; textSize = 8.2f; color = 0xFFCBD5E1.toInt(); textAlign = Paint.Align.RIGHT }
+        canvas.drawText(generated, PAGE_WIDTH - MARGIN - 12f, MARGIN + 49f, right)
+        canvas.drawText("Page $pageNum", PAGE_WIDTH - MARGIN - 12f, MARGIN + 65f, right)
+        return MARGIN + h
     }
 
-    private fun drawCompactPageHeader(
-        canvas: Canvas,
-        payload: ReportPayload,
-        bold: Typeface,
-        regular: Typeface,
-        pageNum: Int
+    private fun drawCompactHeader(
+        canvas: Canvas, payload: ReportPayload, bold: Typeface, regular: Typeface, pageNum: Int
     ): Float {
-        val bg = Paint().apply { color = NAVY }
-        canvas.drawRect(MARGIN, MARGIN, PAGE_WIDTH - MARGIN, MARGIN + 28f, bg)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = bold
-            textSize = 11f
-            color = Color.WHITE
-        }
-        canvas.drawText("${AppConstants.APP_NAME} • ${payload.title} (${payload.periodLabel})", MARGIN + 10f, MARGIN + 18f, p)
-        p.typeface = regular
-        p.textAlign = Paint.Align.RIGHT
-        canvas.drawText("Page $pageNum", PAGE_WIDTH - MARGIN - 10f, MARGIN + 18f, p)
-        return MARGIN + 28f
+        canvas.drawRect(MARGIN, MARGIN, PAGE_WIDTH - MARGIN, MARGIN + 26f, Paint().apply { color = NAVY })
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bold; textSize = 10.5f; color = Color.WHITE }
+        canvas.drawText("${AppConstants.APP_NAME} • ${payload.title} (${payload.periodLabel})", MARGIN + 10f, MARGIN + 17f, p)
+        p.typeface = regular; p.textAlign = Paint.Align.RIGHT
+        canvas.drawText("Page $pageNum", PAGE_WIDTH - MARGIN - 10f, MARGIN + 17f, p)
+        return MARGIN + 26f
     }
 
-    private fun drawSummaryCards(
-        canvas: Canvas,
-        startY: Float,
-        bold: Typeface,
-        regular: Typeface,
-        totalCustomers: Int,
-        totalBills: Int,
-        totalAmount: Int,
-        handedOverAmount: Int,
-        pendingAmount: Int,
-        lang: AppLanguage
+    private fun drawSummaryRow(
+        canvas: Canvas, startY: Float, bold: Typeface, regular: Typeface, items: List<Triple<String, String, Int>>
     ): Float {
-        val gap = 8f
-        val available = PAGE_WIDTH - 2 * MARGIN
-        val cardW = (available - gap * 3) / 4f
-        val cardH = 52f
-
-        val items = listOf(
-            Triple(
-                if (lang == AppLanguage.BANGLA) "মোট গ্রাহক / বিল" else "Customers / Bills",
-                "${FormatUtils.formatCount(totalCustomers, lang)} / ${FormatUtils.formatCount(totalBills, lang)}",
-                ROYAL
-            ),
-            Triple(
-                if (lang == AppLanguage.BANGLA) "সর্বমোট বিল সংগ্রহ" else "Total Collection",
-                FormatUtils.formatTaka(totalAmount, lang),
-                NAVY
-            ),
-            Triple(
-                if (lang == AppLanguage.BANGLA) "অফিসে জমা" else "Handed Over",
-                FormatUtils.formatTaka(handedOverAmount, lang),
-                GREEN
-            ),
-            Triple(
-                if (lang == AppLanguage.BANGLA) "অফিসে বাকি" else "Pending Handover",
-                FormatUtils.formatTaka(pendingAmount, lang),
-                AMBER
-            )
-        )
-
-        val bgPaint = Paint().apply { color = ICE_BG }
-        val strokePaint = Paint().apply {
-            color = BORDER
-            style = Paint.Style.STROKE
-            strokeWidth = 0.8f
+        val gap = 7f
+        val cw = (PAGE_WIDTH - 2 * MARGIN - gap * 3) / 4f
+        val ch = 48f
+        val bg = Paint().apply { color = ICE_BG }
+        val stroke = Paint().apply { color = BORDER; style = Paint.Style.STROKE; strokeWidth = 0.8f }
+        val lbl = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = regular; textSize = 8f; color = TEXT_MUTED }
+        val valP = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bold; textSize = 11.2f }
+        items.forEachIndexed { i, (label, value, color) ->
+            val left = MARGIN + i * (cw + gap)
+            val rect = RectF(left, startY, left + cw, startY + ch)
+            canvas.drawRoundRect(rect, 6f, 6f, bg)
+            canvas.drawRoundRect(rect, 6f, 6f, stroke)
+            canvas.drawText(label, left + 7f, startY + 17f, lbl)
+            valP.color = color
+            canvas.drawText(value, left + 7f, startY + 36f, valP)
         }
-        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = regular
-            textSize = 8.2f
-            color = TEXT_MUTED
-        }
-        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = bold
-            textSize = 12f
-        }
-
-        items.forEachIndexed { idx, (label, value, color) ->
-            val left = MARGIN + idx * (cardW + gap)
-            val rect = RectF(left, startY, left + cardW, startY + cardH)
-            canvas.drawRoundRect(rect, 6f, 6f, bgPaint)
-            canvas.drawRoundRect(rect, 6f, 6f, strokePaint)
-            canvas.drawText(label, left + 8f, startY + 18f, labelPaint)
-            valuePaint.color = color
-            canvas.drawText(value, left + 8f, startY + 38f, valuePaint)
-        }
-        return startY + cardH
+        return startY + ch
     }
 
-    private fun drawTableHeader(
-        canvas: Canvas,
-        startY: Float,
-        bold: Typeface,
-        lang: AppLanguage
-    ): Float {
-        val h = 24f
-        val bg = Paint().apply { color = ROYAL }
-        canvas.drawRect(MARGIN, startY, PAGE_WIDTH - MARGIN, startY + h, bg)
-
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = bold
-            textSize = 9f
-            color = Color.WHITE
-        }
-        val textY = startY + 15.5f
+    private fun drawBillTableHeader(canvas: Canvas, startY: Float, bold: Typeface, lang: AppLanguage): Float {
+        val h = 23f
+        canvas.drawRect(MARGIN, startY, PAGE_WIDTH - MARGIN, startY + h, Paint().apply { color = ROYAL })
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bold; textSize = 8.4f; color = Color.WHITE }
+        val ty = startY + 15f
         var cx = MARGIN + 4f
-        canvas.drawText(if (lang == AppLanguage.BANGLA) "নং" else "#", cx, textY, p)
-        cx += 28f
-        canvas.drawText("ID", cx, textY, p)
-        cx += 62f
-        canvas.drawText(if (lang == AppLanguage.BANGLA) "গ্রাহকের নাম" else "Customer Name", cx, textY, p)
-        cx += 122f
-        canvas.drawText(if (lang == AppLanguage.BANGLA) "ঠিকানা" else "Address", cx, textY, p)
-        cx += 124f
-        canvas.drawText(if (lang == AppLanguage.BANGLA) "বিল" else "Amount", cx, textY, p)
-        cx += 68f
-        canvas.drawText(if (lang == AppLanguage.BANGLA) "তারিখ" else "Date", cx, textY, p)
-        cx += 68f
-        canvas.drawText(if (lang == AppLanguage.BANGLA) "অবস্থা" else "Status", cx, textY, p)
-
+        canvas.drawText(if (lang == AppLanguage.BANGLA) "নং" else "#", cx, ty, p); cx += 22f
+        canvas.drawText("ID", cx, ty, p); cx += 52f
+        canvas.drawText(if (lang == AppLanguage.BANGLA) "নাম" else "Name", cx, ty, p); cx += 102f
+        canvas.drawText(if (lang == AppLanguage.BANGLA) "ঠিকানা" else "Address", cx, ty, p); cx += 102f
+        canvas.drawText(if (lang == AppLanguage.BANGLA) "বিল" else "Amount", cx, ty, p); cx += 62f
+        canvas.drawText(if (lang == AppLanguage.BANGLA) "আগের" else "Prev", cx, ty, p); cx += 40f
+        canvas.drawText(if (lang == AppLanguage.BANGLA) "তারিখ" else "Date", cx, ty, p); cx += 68f
+        canvas.drawText(if (lang == AppLanguage.BANGLA) "জমা" else "Status", cx, ty, p)
         return startY + h
     }
 
-    private fun drawFooter(
-        canvas: Canvas,
-        regular: Typeface,
-        generatedDate: String,
-        pageNum: Int
-    ) {
-        val fy = PAGE_HEIGHT - 24f
-        val line = Paint().apply {
-            color = BORDER
-            strokeWidth = 0.7f
-        }
-        canvas.drawLine(MARGIN, fy - 14f, PAGE_WIDTH - MARGIN, fy - 14f, line)
+    private fun drawExpenseSectionHeader(canvas: Canvas, startY: Float, bold: Typeface, lang: AppLanguage): Float {
+        val h = 22f
+        canvas.drawRect(MARGIN, startY, PAGE_WIDTH - MARGIN, startY + h, Paint().apply { color = ROSE })
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bold; textSize = 8.5f; color = Color.WHITE }
+        val ty = startY + 14.5f
+        var cx = MARGIN + 4f
+        canvas.drawText(if (lang == AppLanguage.BANGLA) "নং" else "#", cx, ty, p); cx += 26f
+        canvas.drawText(if (lang == AppLanguage.BANGLA) "ক্যাটাগরি" else "Category", cx, ty, p); cx += 112f
+        canvas.drawText(if (lang == AppLanguage.BANGLA) "বিবরণ" else "Description", cx, ty, p); cx += 170f
+        canvas.drawText(if (lang == AppLanguage.BANGLA) "তারিখ" else "Date", cx, ty, p); cx += 72f
+        canvas.drawText(if (lang == AppLanguage.BANGLA) "পরিমাণ" else "Amount", cx, ty, p)
+        return startY + h
+    }
 
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = regular
-            textSize = 8.2f
-            color = TEXT_MUTED
-        }
-        canvas.drawText(
-            "${AppConstants.DEVELOPER_BY} ${AppConstants.DEVELOPER_NAME} • Contact: ${AppConstants.DEVELOPER_CONTACT}",
-            MARGIN,
-            fy,
-            p
-        )
+    private fun drawTotalStrip(canvas: Canvas, y: Float, bold: Typeface, label: String, value: String, color: Int) {
+        canvas.drawRoundRect(RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + 28f), 6f, 6f, Paint().apply { this.color = color })
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = bold; textSize = 10.5f; this.color = Color.WHITE }
+        canvas.drawText(label, MARGIN + 12f, y + 18f, p)
         p.textAlign = Paint.Align.RIGHT
-        canvas.drawText("Generated: $generatedDate • Page $pageNum", PAGE_WIDTH - MARGIN, fy, p)
+        canvas.drawText(value, PAGE_WIDTH - MARGIN - 12f, y + 18f, p)
     }
 
-    private fun truncateText(text: String, maxChars: Int): String {
-        return if (text.length <= maxChars) text else text.take(maxChars - 1) + "…"
+    private fun drawFooter(canvas: Canvas, regular: Typeface, generated: String, pageNum: Int) {
+        val fy = PAGE_HEIGHT - 22f
+        canvas.drawLine(MARGIN, fy - 14f, PAGE_WIDTH - MARGIN, fy - 14f, Paint().apply { color = BORDER; strokeWidth = 0.7f })
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = regular; textSize = 8f; color = TEXT_MUTED }
+        canvas.drawText("${AppConstants.DEVELOPER_BY} ${AppConstants.DEVELOPER_NAME} • ${AppConstants.DEVELOPER_LOCATION} • Contact: ${AppConstants.DEVELOPER_CONTACT}", MARGIN, fy, p)
+        p.textAlign = Paint.Align.RIGHT
+        canvas.drawText("$generated • P.$pageNum", PAGE_WIDTH - MARGIN, fy, p)
     }
+
+    private fun truncate(text: String, max: Int): String = if (text.length <= max) text else text.take(max - 1) + "…"
 }

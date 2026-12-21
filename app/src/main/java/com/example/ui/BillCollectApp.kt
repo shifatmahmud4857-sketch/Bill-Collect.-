@@ -5,12 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -22,24 +19,26 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MoneyOff
 import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Today
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.PictureAsPdf
-import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.MoneyOff
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -86,28 +85,35 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AppConstants
 import com.example.data.BillEntity
+import com.example.data.ExpenseEntity
 import com.example.ui.components.DeleteConfirmDialog
+import com.example.ui.components.DeleteExpenseConfirmDialog
 import com.example.ui.components.DeveloperFooter
 import com.example.ui.components.DuplicateBillAlertDialog
 import com.example.ui.components.EditBillDialog
+import com.example.ui.components.EditExpenseDialog
 import com.example.ui.screens.AllBillsScreen
 import com.example.ui.screens.AuditHistoryScreen
 import com.example.ui.screens.CustomerHistoryScreen
+import com.example.ui.screens.DailyExpenseScreen
 import com.example.ui.screens.DailyReportScreen
 import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.ExpenseEntryScreen
+import com.example.ui.screens.IncomeExpenseSummaryScreen
+import com.example.ui.screens.MonthlyExpenseScreen
 import com.example.ui.screens.MonthlyReportScreen
 import com.example.ui.screens.NewBillScreen
 import com.example.ui.screens.OfficeHandoverScreen
 import com.example.ui.screens.PdfReportsScreen
 import com.example.ui.screens.PinLockScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.YearlyExpenseScreen
 import com.example.ui.screens.YearlyHistoryScreen
 import com.example.ui.theme.AppBackground
 import com.example.ui.theme.CardBorder
 import com.example.ui.theme.IceContainer
 import com.example.ui.theme.NavyDeep
 import com.example.ui.theme.NavyMid
-import com.example.ui.theme.SkyBlue
 import com.example.ui.theme.SkyLight
 import com.example.ui.theme.SurfaceWhite
 import com.example.util.AppLanguage
@@ -131,33 +137,47 @@ fun BillCollectApp(viewModel: BillCollectViewModel) {
 
     val isLocked by viewModel.isLocked.collectAsStateWithLifecycle()
     val pinEnabled by viewModel.pinEnabled.collectAsStateWithLifecycle()
+    val pinLength by viewModel.pinLength.collectAsStateWithLifecycle()
     val autoLockDurationMs by viewModel.autoLockDurationMs.collectAsStateWithLifecycle()
+    val lockOnBackground by viewModel.lockOnBackground.collectAsStateWithLifecycle()
+    val remindersEnabled by viewModel.remindersEnabled.collectAsStateWithLifecycle()
+    val reminderHour by viewModel.reminderHour.collectAsStateWithLifecycle()
+    val reminderMinute by viewModel.reminderMinute.collectAsStateWithLifecycle()
+
     val currentScreen by viewModel.currentScreen.collectAsStateWithLifecycle()
     val selectedCustomerId by viewModel.selectedCustomerId.collectAsStateWithLifecycle()
     val allBills by viewModel.allBills.collectAsStateWithLifecycle()
     val auditLogs by viewModel.auditLogs.collectAsStateWithLifecycle()
+    val allExpenses by viewModel.allExpenses.collectAsStateWithLifecycle()
+    val expenseAuditLogs by viewModel.expenseAuditLogs.collectAsStateWithLifecycle()
+    val allReminders by viewModel.allReminders.collectAsStateWithLifecycle()
+    val expenseCategories by viewModel.allExpenseCategories.collectAsStateWithLifecycle()
+
     val dashboardMetrics by viewModel.dashboardMetrics.collectAsStateWithLifecycle()
     val customerSummaries by viewModel.customerSummaries.collectAsStateWithLifecycle()
     val pendingDuplicate by viewModel.pendingDuplicate.collectAsStateWithLifecycle()
     val selectedDailyDate by viewModel.selectedDailyDate.collectAsStateWithLifecycle()
+    val selectedExpenseDate by viewModel.selectedExpenseDate.collectAsStateWithLifecycle()
     val selectedHandoverDate by viewModel.selectedHandoverDate.collectAsStateWithLifecycle()
     val selectedMonthYear by viewModel.selectedMonthYear.collectAsStateWithLifecycle()
+    val selectedExpenseMonthYear by viewModel.selectedExpenseMonthYear.collectAsStateWithLifecycle()
 
     var editingBill by remember { mutableStateOf<BillEntity?>(null) }
     var deletingBill by remember { mutableStateOf<BillEntity?>(null) }
+    var editingExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
+    var deletingExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
     var pendingNewBillReset by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
-    // Lifecycle check for persistent 1-hour auto-lock (survives background/kill/reboot)
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> viewModel.checkAutoLock()
-                Lifecycle.Event.ON_PAUSE -> viewModel.recordActivity()
+                Lifecycle.Event.ON_STOP -> viewModel.onAppBackgrounded()
                 else -> Unit
             }
         }
@@ -165,7 +185,6 @@ fun BillCollectApp(viewModel: BillCollectViewModel) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Periodic foreground check while app remains open
     LaunchedEffect(pinEnabled, isLocked) {
         while (pinEnabled && !isLocked) {
             delay(30_000L)
@@ -173,89 +192,63 @@ fun BillCollectApp(viewModel: BillCollectViewModel) {
         }
     }
 
-    // Observe Toast/Snackbar events
     LaunchedEffect(Unit) {
-        viewModel.toastMessage.collect { msg ->
-            snackbarHostState.showSnackbar(msg)
-        }
+        viewModel.toastMessage.collect { msg -> snackbarHostState.showSnackbar(msg) }
     }
 
-    // If locked by 4-digit PIN, hide all app content behind PinLockScreen
     if (isLocked) {
-        PinLockScreen(
-            strings = strings,
-            onSubmitPin = { pin -> viewModel.unlockWithPin(pin) }
-        )
+        PinLockScreen(expectedLength = pinLength, strings = strings) { pin -> viewModel.unlockWithPin(pin) }
         return
     }
 
-    // Back navigation on secondary screens returns to Dashboard
     if (currentScreen != AppScreen.DASHBOARD && selectedCustomerId == null) {
         BackHandler {
-            if (currentScreen == AppScreen.AUDIT_HISTORY) {
-                viewModel.navigateTo(AppScreen.ALL_BILLS)
-            } else {
-                viewModel.navigateTo(AppScreen.DASHBOARD)
-            }
+            if (currentScreen == AppScreen.AUDIT_HISTORY) viewModel.navigateTo(AppScreen.ALL_BILLS)
+            else viewModel.navigateTo(AppScreen.DASHBOARD)
         }
     }
 
-    // Global Duplicate Bill Alert Dialog
+    // Global Dialogs
     pendingDuplicate?.let { dup ->
         val (y, m, _) = FormatUtils.parseDateParts(dup.collectionDate)
         DuplicateBillAlertDialog(
             strings = strings,
             customerId = dup.customerId,
             monthLabel = FormatUtils.formatMonthYear(y, m, language),
-            onCancel = {
-                viewModel.dismissDuplicateAlert()
-                pendingNewBillReset = null
-            },
+            onCancel = { viewModel.dismissDuplicateAlert(); pendingNewBillReset = null },
             onContinue = {
                 viewModel.confirmDuplicateBill {
-                    pendingNewBillReset?.invoke()
-                    pendingNewBillReset = null
+                    pendingNewBillReset?.invoke(); pendingNewBillReset = null
                     scope.launch { snackbarHostState.showSnackbar(strings.billSavedSuccess) }
                 }
             }
         )
     }
 
-    // Global Edit Bill Dialog
     editingBill?.let { bill ->
-        EditBillDialog(
-            bill = bill,
-            strings = strings,
-            onDismiss = { editingBill = null },
-            onSave = { digits, name, addr, amt, dateIso ->
-                viewModel.editBill(
-                    original = bill,
-                    newDigits = digits,
-                    newCustomerName = name,
-                    newAddress = addr,
-                    newAmount = amt,
-                    newDate = dateIso,
-                    successMsg = strings.billUpdatedSuccess
-                )
-                editingBill = null
-            }
-        )
+        EditBillDialog(bill = bill, strings = strings, onDismiss = { editingBill = null }) { digits, name, addr, prevAmt, amt, prevPaid, dateIso, timeMillis, handed ->
+            viewModel.editBill(bill, digits, name, addr, prevAmt, amt, prevPaid, dateIso, timeMillis, handed, strings.billUpdatedSuccess)
+            editingBill = null
+        }
     }
-
-    // Global Delete Confirmation Dialog
     deletingBill?.let { bill ->
-        DeleteConfirmDialog(
-            strings = strings,
-            bill = bill,
-            onCancel = { deletingBill = null },
-            onConfirm = {
-                viewModel.deleteBill(bill, strings.billDeletedSuccess)
-                deletingBill = null
-            }
-        )
+        DeleteConfirmDialog(strings = strings, bill = bill, onCancel = { deletingBill = null }) {
+            viewModel.deleteBill(bill, strings.billDeletedSuccess); deletingBill = null
+        }
+    }
+    editingExpense?.let { exp ->
+        EditExpenseDialog(exp, expenseCategories, strings, onDismiss = { editingExpense = null }) { cat, desc, amt, dateIso, timeMillis, note ->
+            viewModel.editExpense(exp, cat, desc, amt, dateIso, timeMillis, note, strings.expenseUpdatedSuccess)
+            editingExpense = null
+        }
+    }
+    deletingExpense?.let { exp ->
+        DeleteExpenseConfirmDialog(strings, exp, onCancel = { deletingExpense = null }) {
+            viewModel.deleteExpense(exp, strings.expenseDeletedSuccess); deletingExpense = null
+        }
     }
 
-    // All 10 required menu destinations + Audit History
+    // All 15 required Main Menu Items
     val menuItems = remember(strings) {
         listOf(
             MenuEntry(AppScreen.DASHBOARD, strings.menuDashboard, Icons.Outlined.Dashboard),
@@ -266,6 +259,11 @@ fun BillCollectApp(viewModel: BillCollectViewModel) {
             MenuEntry(AppScreen.CUSTOMER_HISTORY, strings.menuCustomerHistory, Icons.Outlined.PeopleOutline),
             MenuEntry(AppScreen.YEARLY_HISTORY, strings.menuYearlyHistory, Icons.Outlined.Search),
             MenuEntry(AppScreen.OFFICE_HANDOVER, strings.menuOfficeHandover, Icons.Outlined.FactCheck),
+            MenuEntry(AppScreen.EXPENSES, strings.menuExpenses, Icons.Outlined.MoneyOff),
+            MenuEntry(AppScreen.DAILY_EXPENSE, strings.menuDailyExpense, Icons.Outlined.Today),
+            MenuEntry(AppScreen.MONTHLY_EXPENSE, strings.menuMonthlyExpense, Icons.Outlined.CalendarMonth),
+            MenuEntry(AppScreen.YEARLY_EXPENSE, strings.menuYearlyExpense, Icons.Outlined.Search),
+            MenuEntry(AppScreen.INCOME_EXPENSE_SUMMARY, strings.menuIncomeExpenseSummary, Icons.Outlined.AccountBalance),
             MenuEntry(AppScreen.PDF_REPORTS, strings.menuPdfReports, Icons.Outlined.PictureAsPdf),
             MenuEntry(AppScreen.SETTINGS, strings.menuSettings, Icons.Outlined.Settings)
         )
@@ -280,6 +278,11 @@ fun BillCollectApp(viewModel: BillCollectViewModel) {
         AppScreen.CUSTOMER_HISTORY -> strings.menuCustomerHistory
         AppScreen.YEARLY_HISTORY -> strings.menuYearlyHistory
         AppScreen.OFFICE_HANDOVER -> strings.menuOfficeHandover
+        AppScreen.EXPENSES -> strings.menuExpenses
+        AppScreen.DAILY_EXPENSE -> strings.menuDailyExpense
+        AppScreen.MONTHLY_EXPENSE -> strings.menuMonthlyExpense
+        AppScreen.YEARLY_EXPENSE -> strings.menuYearlyExpense
+        AppScreen.INCOME_EXPENSE_SUMMARY -> strings.menuIncomeExpenseSummary
         AppScreen.PDF_REPORTS -> strings.menuPdfReports
         AppScreen.SETTINGS -> strings.menuSettings
         AppScreen.AUDIT_HISTORY -> strings.menuAuditHistory
@@ -288,108 +291,44 @@ fun BillCollectApp(viewModel: BillCollectViewModel) {
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            ModalDrawerSheet(
-                drawerContainerColor = SurfaceWhite,
-                modifier = Modifier.width(292.dp)
-            ) {
+            ModalDrawerSheet(drawerContainerColor = SurfaceWhite, modifier = Modifier.width(300.dp)) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Drawer Brand Header
                     Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Brush.linearGradient(listOf(NavyDeep, NavyMid)))
-                            .statusBarsPadding()
-                            .padding(horizontal = 20.dp, vertical = 20.dp)
+                        modifier = Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(NavyDeep, NavyMid))).statusBarsPadding().padding(horizontal = 20.dp, vertical = 18.dp)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(SkyLight.copy(alpha = 0.22f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Wifi,
-                                    contentDescription = null,
-                                    tint = SkyLight,
-                                    modifier = Modifier.size(26.dp)
-                                )
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Box(modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(SkyLight.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Wifi, contentDescription = null, tint = SkyLight, modifier = Modifier.size(24.dp))
                             }
-                            Text(
-                                text = AppConstants.APP_NAME,
-                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White
-                            )
-                            Text(
-                                text = strings.appSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFBAE6FD)
-                            )
+                            Text(AppConstants.APP_NAME, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = Color.White)
+                            Text(strings.appSubtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFFBAE6FD))
                         }
                     }
 
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 10.dp, vertical = 10.dp)
-                    ) {
+                    Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp)) {
                         menuItems.forEachIndexed { idx, entry ->
                             NavigationDrawerItem(
                                 label = {
-                                    Text(
-                                        text = "${FormatUtils.formatCount(idx + 1, language)}. ${entry.label}",
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = if (currentScreen == entry.screen) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                    )
+                                    Text("${FormatUtils.formatCount(idx + 1, language)}. ${entry.label}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = if (currentScreen == entry.screen) FontWeight.Bold else FontWeight.Medium))
                                 },
-                                icon = {
-                                    Icon(entry.icon, contentDescription = null, modifier = Modifier.size(20.dp))
-                                },
+                                icon = { Icon(entry.icon, contentDescription = null, modifier = Modifier.size(19.dp)) },
                                 selected = currentScreen == entry.screen,
-                                onClick = {
-                                    viewModel.navigateTo(entry.screen)
-                                    scope.launch { drawerState.close() }
-                                },
-                                colors = NavigationDrawerItemDefaults.colors(
-                                    selectedContainerColor = IceContainer,
-                                    selectedIconColor = NavyDeep,
-                                    selectedTextColor = NavyDeep,
-                                    unselectedContainerColor = Color.Transparent
-                                ),
-                                modifier = Modifier
-                                    .padding(vertical = 2.dp)
-                                    .testTag("drawer_${entry.screen.name.lowercase()}")
+                                onClick = { viewModel.navigateTo(entry.screen); scope.launch { drawerState.close() } },
+                                colors = NavigationDrawerItemDefaults.colors(selectedContainerColor = IceContainer, selectedIconColor = NavyDeep, selectedTextColor = NavyDeep, unselectedContainerColor = Color.Transparent),
+                                modifier = Modifier.padding(vertical = 1.dp).testTag("drawer_${entry.screen.name.lowercase()}")
                             )
                         }
                         HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = CardBorder)
                         NavigationDrawerItem(
-                            label = {
-                                Text(
-                                    text = strings.menuAuditHistory,
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                            },
-                            icon = { Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                            label = { Text(strings.menuAuditHistory, style = MaterialTheme.typography.titleSmall) },
+                            icon = { Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(19.dp)) },
                             selected = currentScreen == AppScreen.AUDIT_HISTORY,
-                            onClick = {
-                                viewModel.navigateTo(AppScreen.AUDIT_HISTORY)
-                                scope.launch { drawerState.close() }
-                            },
-                            colors = NavigationDrawerItemDefaults.colors(
-                                selectedContainerColor = IceContainer,
-                                selectedIconColor = NavyDeep,
-                                selectedTextColor = NavyDeep
-                            )
+                            onClick = { viewModel.navigateTo(AppScreen.AUDIT_HISTORY); scope.launch { drawerState.close() } },
+                            colors = NavigationDrawerItemDefaults.colors(selectedContainerColor = IceContainer, selectedIconColor = NavyDeep, selectedTextColor = NavyDeep)
                         )
                     }
 
-                    DeveloperFooter(
-                        darkStyle = true,
-                        modifier = Modifier.navigationBarsPadding()
-                    )
+                    DeveloperFooter(darkStyle = true, modifier = Modifier.navigationBarsPadding())
                 }
             }
         }
@@ -400,294 +339,167 @@ fun BillCollectApp(viewModel: BillCollectViewModel) {
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = NavyDeep,
-                        titleContentColor = Color.White,
-                        navigationIconContentColor = Color.White,
-                        actionIconContentColor = Color.White
-                    ),
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = NavyDeep, titleContentColor = Color.White, navigationIconContentColor = Color.White, actionIconContentColor = Color.White),
                     navigationIcon = {
-                        IconButton(
-                            onClick = { scope.launch { drawerState.open() } },
-                            modifier = Modifier.testTag("menu_button")
-                        ) {
+                        IconButton(onClick = { scope.launch { drawerState.open() } }, modifier = Modifier.testTag("menu_button")) {
                             Icon(Icons.Rounded.Menu, contentDescription = "Open Menu")
                         }
                     },
                     title = {
                         Column {
-                            Text(
-                                text = currentTitle,
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White
-                            )
-                            if (currentScreen == AppScreen.DASHBOARD) {
-                                Text(
-                                    text = strings.appSubtitle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFBAE6FD)
-                                )
-                            }
+                            Text(currentTitle, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = Color.White)
+                            if (currentScreen == AppScreen.DASHBOARD) Text(strings.appSubtitle, style = MaterialTheme.typography.labelSmall, color = Color(0xFFBAE6FD))
                         }
                     },
                     actions = {
                         if (pinEnabled) {
-                            IconButton(
-                                onClick = { viewModel.lockNow() },
-                                modifier = Modifier.testTag("top_lock_button")
-                            ) {
+                            IconButton(onClick = { viewModel.lockNow() }, modifier = Modifier.testTag("top_lock_button")) {
                                 Icon(Icons.Outlined.Lock, contentDescription = strings.settingsLockNow)
                             }
                         }
-                        TextButton(
-                            onClick = { viewModel.toggleLanguage() },
-                            modifier = Modifier.testTag("language_toggle_button")
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = Color.White.copy(alpha = 0.16f)
-                            ) {
-                                Text(
-                                    text = if (language == AppLanguage.BANGLA) "EN" else "বাংলা",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
+                        TextButton(onClick = { viewModel.toggleLanguage() }, modifier = Modifier.testTag("language_toggle_button")) {
+                            Surface(shape = RoundedCornerShape(8.dp), color = Color.White.copy(alpha = 0.16f)) {
+                                Text(if (language == AppLanguage.BANGLA) "EN" else "বাংলা", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = Color.White, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                             }
                         }
                     }
                 )
             },
             bottomBar = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(SurfaceWhite)
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                ) {
-                    NavigationBar(
-                        containerColor = SurfaceWhite,
-                        tonalElevation = 0.dp,
-                        windowInsets = WindowInsets(0, 0, 0, 0)
-                    ) {
-                        val navItems = listOf(
+                Column(modifier = Modifier.fillMaxWidth().background(SurfaceWhite).windowInsetsPadding(WindowInsets.navigationBars)) {
+                    NavigationBar(containerColor = SurfaceWhite, tonalElevation = 0.dp, windowInsets = WindowInsets(0, 0, 0, 0)) {
+                        listOf(
                             Triple(AppScreen.DASHBOARD, strings.navHome, Icons.Rounded.Dashboard),
                             Triple(AppScreen.NEW_BILL, strings.navNew, Icons.Rounded.AddCircle),
-                            Triple(AppScreen.ALL_BILLS, strings.navBills, Icons.Rounded.ReceiptLong),
+                            Triple(AppScreen.EXPENSES, strings.navExpense, Icons.Rounded.MoneyOff),
                             Triple(AppScreen.OFFICE_HANDOVER, strings.navHandover, Icons.Rounded.FactCheck),
-                            Triple(AppScreen.PDF_REPORTS, strings.navReports, Icons.Rounded.PictureAsPdf)
-                        )
-                        navItems.forEach { (screen, label, icon) ->
+                            Triple(AppScreen.INCOME_EXPENSE_SUMMARY, strings.navSummary, Icons.Rounded.AccountBalance)
+                        ).forEach { (screen, label, icon) ->
                             val selected = currentScreen == screen
                             NavigationBarItem(
-                                selected = selected,
-                                onClick = { viewModel.navigateTo(screen) },
+                                selected = selected, onClick = { viewModel.navigateTo(screen) },
                                 icon = { Icon(icon, contentDescription = label) },
-                                label = {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                        ),
-                                        maxLines = 1
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = NavyDeep,
-                                    selectedTextColor = NavyDeep,
-                                    indicatorColor = IceContainer,
-                                    unselectedIconColor = Color(0xFF64748B),
-                                    unselectedTextColor = Color(0xFF64748B)
-                                ),
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium), maxLines = 1) },
+                                colors = NavigationBarItemDefaults.colors(selectedIconColor = NavyDeep, selectedTextColor = NavyDeep, indicatorColor = IceContainer, unselectedIconColor = Color(0xFF64748B), unselectedTextColor = Color(0xFF64748B)),
                                 modifier = Modifier.testTag("bottom_${screen.name.lowercase()}")
                             )
                         }
                     }
-                    // Permanent Footer at the very bottom of the app
                     DeveloperFooter()
                 }
             }
         ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
+            Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                 when (currentScreen) {
                     AppScreen.DASHBOARD -> DashboardScreen(
-                        metrics = dashboardMetrics,
-                        recentBills = allBills,
-                        pinEnabled = pinEnabled,
-                        strings = strings,
-                        onNavigate = { viewModel.navigateTo(it) },
-                        onToggleHandover = { viewModel.toggleHandover(it) },
-                        onCustomerClick = { viewModel.openCustomerHistory(it) },
-                        onEditBill = { editingBill = it },
-                        onDeleteBill = { deletingBill = it }
+                        metrics = dashboardMetrics, recentBills = allBills, recentExpenses = allExpenses, upcomingReminders = allReminders,
+                        pinEnabled = pinEnabled, strings = strings, onNavigate = { viewModel.navigateTo(it) },
+                        onToggleHandover = { viewModel.toggleHandover(it) }, onCustomerClick = { viewModel.openCustomerHistory(it) },
+                        onEditBill = { editingBill = it }, onDeleteBill = { deletingBill = it },
+                        onEditExpense = { editingExpense = it }, onDeleteExpense = { deletingExpense = it }
                     )
-
                     AppScreen.NEW_BILL -> NewBillScreen(
-                        strings = strings,
-                        existingCustomers = customerSummaries,
+                        strings = strings, existingCustomers = customerSummaries,
                         lookupCustomerByDigits = { viewModel.lookupLatestCustomer(it) },
-                        onSubmitBill = { digits, name, address, amount, dateIso, onSavedReset ->
-                            pendingNewBillReset = onSavedReset
-                            viewModel.submitNewBill(digits, name, address, amount, dateIso) {
-                                onSavedReset()
-                                pendingNewBillReset = null
+                        onSubmitBill = { digits, name, addr, prevAmt, amt, prevPaid, dateIso, timeMillis, onReset ->
+                            pendingNewBillReset = onReset
+                            viewModel.submitNewBill(digits, name, addr, prevAmt, amt, prevPaid, dateIso, timeMillis) {
+                                onReset(); pendingNewBillReset = null
                                 scope.launch { snackbarHostState.showSnackbar(strings.billSavedSuccess) }
                             }
                         }
                     )
-
                     AppScreen.ALL_BILLS -> AllBillsScreen(
-                        allBills = allBills,
-                        strings = strings,
-                        onOpenAuditHistory = { viewModel.navigateTo(AppScreen.AUDIT_HISTORY) },
-                        onToggleHandover = { viewModel.toggleHandover(it) },
-                        onCustomerClick = { viewModel.openCustomerHistory(it) },
-                        onEditBill = { editingBill = it },
-                        onDeleteBill = { deletingBill = it }
+                        allBills = allBills, strings = strings, onOpenAuditHistory = { viewModel.navigateTo(AppScreen.AUDIT_HISTORY) },
+                        onToggleHandover = { viewModel.toggleHandover(it) }, onCustomerClick = { viewModel.openCustomerHistory(it) },
+                        onEditBill = { editingBill = it }, onDeleteBill = { deletingBill = it }
                     )
-
                     AppScreen.DAILY_REPORT -> DailyReportScreen(
-                        selectedDate = selectedDailyDate,
-                        allBills = allBills,
-                        strings = strings,
-                        computeSummary = { viewModel.computeHandoverSummary(it) },
-                        onDateChange = { viewModel.setDailyDate(it) },
-                        onToggleHandover = { viewModel.toggleHandover(it) },
-                        onCustomerClick = { viewModel.openCustomerHistory(it) },
-                        onEditBill = { editingBill = it },
-                        onDeleteBill = { deletingBill = it }
+                        selectedDate = selectedDailyDate, allBills = allBills, allExpenses = allExpenses, strings = strings,
+                        computeSummary = { viewModel.computeHandoverSummary(it) }, onDateChange = { viewModel.setDailyDate(it) },
+                        onToggleHandover = { viewModel.toggleHandover(it) }, onCustomerClick = { viewModel.openCustomerHistory(it) },
+                        onEditBill = { editingBill = it }, onDeleteBill = { deletingBill = it },
+                        onEditExpense = { editingExpense = it }, onDeleteExpense = { deletingExpense = it }
                     )
-
                     AppScreen.MONTHLY_REPORT -> MonthlyReportScreen(
-                        selectedMonthYear = selectedMonthYear,
-                        allBills = allBills,
-                        strings = strings,
-                        buildMonthlyRows = { bills, y, m -> viewModel.buildMonthlyDailyRows(bills, y, m) },
-                        onMonthYearChange = { y, m -> viewModel.setMonthYear(y, m) },
-                        onOpenDailyDate = { viewModel.openDailyReportForDate(it) }
+                        selectedMonthYear = selectedMonthYear, allBills = allBills, allExpenses = allExpenses, strings = strings,
+                        buildMonthlyRows = { b, e, y, m -> viewModel.buildMonthlyDailyRows(b, e, y, m) },
+                        onMonthYearChange = { y, m -> viewModel.setMonthYear(y, m) }, onOpenDailyDate = { viewModel.openDailyReportForDate(it) },
+                        onEditExpense = { editingExpense = it }, onDeleteExpense = { deletingExpense = it }
                     )
-
                     AppScreen.CUSTOMER_HISTORY -> CustomerHistoryScreen(
-                        customers = customerSummaries,
-                        allBills = allBills,
-                        selectedCustomerId = selectedCustomerId,
-                        strings = strings,
-                        onSelectCustomer = { viewModel.openCustomerHistory(it) },
-                        onCloseDetail = { viewModel.closeCustomerDetail() },
-                        onToggleHandover = { viewModel.toggleHandover(it) },
-                        onEditBill = { editingBill = it },
-                        onDeleteBill = { deletingBill = it }
+                        customers = customerSummaries, allBills = allBills, selectedCustomerId = selectedCustomerId, strings = strings,
+                        onSelectCustomer = { viewModel.openCustomerHistory(it) }, onCloseDetail = { viewModel.closeCustomerDetail() },
+                        onToggleHandover = { viewModel.toggleHandover(it) }, onEditBill = { editingBill = it }, onDeleteBill = { deletingBill = it }
                     )
-
                     AppScreen.YEARLY_HISTORY -> YearlyHistoryScreen(
-                        allBills = allBills,
-                        strings = strings,
-                        onToggleHandover = { viewModel.toggleHandover(it) },
-                        onCustomerClick = { viewModel.openCustomerHistory(it) },
-                        onEditBill = { editingBill = it },
-                        onDeleteBill = { deletingBill = it }
+                        allBills = allBills, allExpenses = allExpenses, strings = strings,
+                        onToggleHandover = { viewModel.toggleHandover(it) }, onCustomerClick = { viewModel.openCustomerHistory(it) },
+                        onEditBill = { editingBill = it }, onDeleteBill = { deletingBill = it }
                     )
-
                     AppScreen.OFFICE_HANDOVER -> OfficeHandoverScreen(
-                        selectedDate = selectedHandoverDate,
-                        allBills = allBills,
-                        strings = strings,
-                        computeSummary = { viewModel.computeHandoverSummary(it) },
-                        onDateChange = { viewModel.setHandoverDate(it) },
-                        onToggleHandover = { viewModel.toggleHandover(it) },
-                        onSetAllHandoverForDate = { d, status -> viewModel.setHandoverForDate(d, status) },
+                        selectedDate = selectedHandoverDate, allBills = allBills, strings = strings,
+                        computeSummary = { viewModel.computeHandoverSummary(it) }, onDateChange = { viewModel.setHandoverDate(it) },
+                        onToggleHandover = { viewModel.toggleHandover(it) }, onSetAllHandoverForDate = { d, s -> viewModel.setHandoverForDate(d, s) },
                         onCustomerClick = { viewModel.openCustomerHistory(it) }
                     )
-
-                    AppScreen.PDF_REPORTS -> PdfReportsScreen(
-                        allBills = allBills,
-                        strings = strings,
-                        onSavePdf = { uri, payload ->
-                            viewModel.savePdfToUri(
-                                uri = uri,
-                                payload = payload,
-                                successMsg = strings.pdfSavedSuccess,
-                                errorPrefix = "PDF"
-                            )
+                    AppScreen.EXPENSES -> ExpenseEntryScreen(
+                        categories = expenseCategories, allExpenses = allExpenses, strings = strings,
+                        onAddCustomCategory = { viewModel.addCustomExpenseCategory(it) },
+                        onSaveExpense = { cat, desc, amt, dateIso, timeMillis, note ->
+                            viewModel.saveNewExpense(cat, desc, amt, dateIso, timeMillis, note, strings.expenseSavedSuccess)
                         },
-                        onSharePdf = { payload ->
-                            viewModel.sharePdf(
-                                payload = payload,
-                                chooserTitle = strings.pdfShare,
-                                errorPrefix = "PDF"
-                            )
-                        }
+                        onEditExpense = { editingExpense = it }, onDeleteExpense = { deletingExpense = it }
                     )
-
+                    AppScreen.DAILY_EXPENSE -> DailyExpenseScreen(
+                        selectedDate = selectedExpenseDate, allExpenses = allExpenses, strings = strings,
+                        onDateChange = { viewModel.setExpenseDate(it) }, onEditExpense = { editingExpense = it }, onDeleteExpense = { deletingExpense = it }
+                    )
+                    AppScreen.MONTHLY_EXPENSE -> MonthlyExpenseScreen(
+                        selectedMonthYear = selectedExpenseMonthYear, allExpenses = allExpenses, strings = strings,
+                        buildCategories = { viewModel.buildCategorySummaries(it) },
+                        onMonthYearChange = { y, m -> viewModel.setExpenseMonthYear(y, m) },
+                        onOpenDailyExpense = { viewModel.openDailyExpenseForDate(it) },
+                        onEditExpense = { editingExpense = it }, onDeleteExpense = { deletingExpense = it }
+                    )
+                    AppScreen.YEARLY_EXPENSE -> YearlyExpenseScreen(
+                        allExpenses = allExpenses, strings = strings,
+                        buildCategories = { viewModel.buildCategorySummaries(it) },
+                        onEditExpense = { editingExpense = it }, onDeleteExpense = { deletingExpense = it }
+                    )
+                    AppScreen.INCOME_EXPENSE_SUMMARY -> IncomeExpenseSummaryScreen(
+                        allBills = allBills, allExpenses = allExpenses, strings = strings
+                    )
+                    AppScreen.PDF_REPORTS -> PdfReportsScreen(
+                        allBills = allBills, allExpenses = allExpenses, strings = strings,
+                        onSavePdf = { uri, payload -> viewModel.savePdfToUri(uri, payload, strings.pdfSavedSuccess, "PDF") },
+                        onSharePdf = { payload -> viewModel.sharePdf(payload, strings.pdfShare, "PDF") }
+                    )
                     AppScreen.SETTINGS -> SettingsScreen(
-                        language = language,
-                        pinEnabled = pinEnabled,
-                        autoLockDurationMs = autoLockDurationMs,
-                        totalBillsCount = allBills.size,
-                        totalLogsCount = auditLogs.size,
-                        strings = strings,
+                        language = language, pinEnabled = pinEnabled, autoLockDurationMs = autoLockDurationMs,
+                        lockOnBackground = lockOnBackground, remindersEnabled = remindersEnabled,
+                        reminderHour = reminderHour, reminderMinute = reminderMinute,
+                        totalBillsCount = allBills.size, totalExpensesCount = allExpenses.size,
+                        totalLogsCount = auditLogs.size + expenseAuditLogs.size, strings = strings,
                         onLanguageChange = { viewModel.setLanguage(it) },
-                        onSetPin = {
-                            viewModel.setPin(it)
-                            scope.launch {
-                                snackbarHostState.showSnackbar(
-                                    if (language == AppLanguage.BANGLA) "PIN সফলভাবে সেট হয়েছে" else "PIN saved successfully"
-                                )
-                            }
-                        },
-                        onDisablePin = {
-                            viewModel.disablePin()
-                            scope.launch {
-                                snackbarHostState.showSnackbar(
-                                    if (language == AppLanguage.BANGLA) "PIN লক বন্ধ করা হয়েছে" else "PIN lock disabled"
-                                )
-                            }
-                        },
+                        onSetPin = { viewModel.setPin(it); scope.launch { snackbarHostState.showSnackbar("PIN saved") } },
+                        onDisablePin = { viewModel.disablePin(); scope.launch { snackbarHostState.showSnackbar("PIN disabled") } },
                         onVerifyCurrentPin = { viewModel.verifyCurrentPin(it) },
                         onSetAutoLockDuration = { viewModel.setAutoLockDuration(it) },
+                        onSetLockOnBackground = { viewModel.setLockOnBackground(it) },
                         onLockNow = { viewModel.lockNow() },
+                        onSetRemindersEnabled = { viewModel.setRemindersEnabled(it) },
+                        onSetReminderTime = { h, m -> viewModel.setReminderTime(h, m) },
+                        onTestNotification = { viewModel.sendTestNotification() },
                         onOpenAuditHistory = { viewModel.navigateTo(AppScreen.AUDIT_HISTORY) },
-                        onExportJsonBackup = { uri ->
-                            viewModel.exportJsonBackupToUri(
-                                uri = uri,
-                                successMsg = if (language == AppLanguage.BANGLA) "ব্যাকআপ সফলভাবে সেভ হয়েছে" else "Backup saved successfully",
-                                errorPrefix = "Backup"
-                            )
-                        },
+                        onExportJsonBackup = { uri -> viewModel.exportJsonBackupToUri(uri, if (language == AppLanguage.BANGLA) "ব্যাকআপ সেভ হয়েছে" else "Backup saved", "Backup") },
                         onRestoreJsonBackup = { uri, replace ->
-                            viewModel.restoreJsonBackupFromUri(
-                                uri = uri,
-                                replaceExisting = replace,
-                                successMsgBuilder = { count ->
-                                    if (language == AppLanguage.BANGLA) "${FormatUtils.formatCount(count, language)} টি বিল রিস্টোর হয়েছে"
-                                    else "Restored $count bills successfully"
-                                },
-                                errorPrefix = "Restore"
-                            )
+                            viewModel.restoreJsonBackupFromUri(uri, replace, { b, e -> if (language == AppLanguage.BANGLA) "$b টি বিল ও $e টি খরচ রিস্টোর হয়েছে" else "Restored $b bills & $e expenses" }, "Restore")
                         },
-                        onExportCsv = { uri ->
-                            viewModel.exportCsvToUri(
-                                uri = uri,
-                                successMsg = if (language == AppLanguage.BANGLA) "CSV ফাইল সফলভাবে এক্সপোর্ট হয়েছে" else "CSV exported successfully",
-                                errorPrefix = "CSV"
-                            )
-                        },
-                        onShareCsv = {
-                            viewModel.shareCsv(
-                                chooserTitle = strings.settingsShareCsv,
-                                errorPrefix = "CSV"
-                            )
-                        }
+                        onExportCsv = { uri -> viewModel.exportCsvToUri(uri, if (language == AppLanguage.BANGLA) "CSV এক্সপোর্ট হয়েছে" else "CSV exported", "CSV") },
+                        onShareCsv = { viewModel.shareCsv(strings.settingsShareCsv, "CSV") }
                     )
-
-                    AppScreen.AUDIT_HISTORY -> AuditHistoryScreen(
-                        logs = auditLogs,
-                        strings = strings
-                    )
+                    AppScreen.AUDIT_HISTORY -> AuditHistoryScreen(billLogs = auditLogs, expenseLogs = expenseAuditLogs, strings = strings)
                 }
             }
         }

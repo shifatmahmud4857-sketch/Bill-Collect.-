@@ -19,6 +19,8 @@ data class BillEntity(
     val customerName: String,
     val address: String,
     val amount: Int,
+    val previousBillAmount: Int = 0,
+    val previousPaymentStatus: Boolean = true, // true = হ্যাঁ (Yes), false = না (No)
     val collectionDate: String, // yyyy-MM-dd
     val collectionYear: Int,
     val collectionMonth: Int, // 1..12
@@ -56,10 +58,75 @@ data class BillAuditLogEntity(
     val changeTime: String  // hh:mm a
 )
 
+@Entity(
+    tableName = "expenses",
+    indices = [
+        Index(value = ["expenseDate"]),
+        Index(value = ["expenseYear", "expenseMonth"]),
+        Index(value = ["category"])
+    ]
+)
+data class ExpenseEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val category: String,
+    val description: String,
+    val amount: Int,
+    val expenseDate: String, // yyyy-MM-dd
+    val expenseYear: Int,
+    val expenseMonth: Int, // 1..12
+    val expenseTimeMillis: Long,
+    val note: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val updatedAtMillis: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "expense_audit_logs",
+    indices = [
+        Index(value = ["expenseId"]),
+        Index(value = ["changedAtMillis"])
+    ]
+)
+data class ExpenseAuditLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val expenseId: Long,
+    val action: String, // EDIT or DELETE
+    val oldCategory: String,
+    val oldDescription: String,
+    val oldAmount: Int,
+    val oldDate: String,
+    val oldNote: String = "",
+    val newCategory: String? = null,
+    val newDescription: String? = null,
+    val newAmount: Int? = null,
+    val newDate: String? = null,
+    val newNote: String? = null,
+    val changedAtMillis: Long,
+    val changeDate: String,
+    val changeTime: String
+)
+
+@Entity(
+    tableName = "bill_reminders",
+    indices = [Index(value = ["reminderDate"])]
+)
+data class BillReminderEntity(
+    @PrimaryKey val customerId: String, // Unique per customer — prevents duplicate reminders
+    val customerName: String,
+    val address: String,
+    val previousAmount: Int,
+    val lastCollectionDate: String, // yyyy-MM-dd
+    val nextCollectionDate: String, // yyyy-MM-dd (+1 month)
+    val reminderDate: String,       // yyyy-MM-dd (1 day before nextCollectionDate)
+    val notificationId: Int,
+    val updatedAtMillis: Long = System.currentTimeMillis()
+)
+
 data class CustomerSummary(
     val customerId: String,
     val customerName: String,
     val latestAddress: String,
+    val latestBillAmount: Int,
     val totalAmount: Int,
     val totalBills: Int,
     val lastPaymentDate: String,
@@ -73,7 +140,8 @@ data class DailySummaryRow(
     val billCount: Int,
     val customerCount: Int,
     val handedOverAmount: Int,
-    val pendingAmount: Int
+    val pendingAmount: Int,
+    val expenseAmount: Int = 0
 )
 
 data class HandoverSummary(
@@ -84,4 +152,10 @@ data class HandoverSummary(
     val handedOverAmount: Int,
     val pendingAmount: Int,
     val customerCount: Int
+)
+
+data class CategoryExpenseSummary(
+    val category: String,
+    val totalAmount: Int,
+    val count: Int
 )

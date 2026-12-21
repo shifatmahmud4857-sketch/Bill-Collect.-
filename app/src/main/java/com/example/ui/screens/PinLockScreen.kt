@@ -9,15 +9,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,38 +42,42 @@ import com.example.ui.components.DeveloperFooter
 import com.example.ui.theme.NavyDeep
 import com.example.ui.theme.NavyMid
 import com.example.ui.theme.SkyLight
+import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.WarningRose
 
 @Composable
 fun PinLockScreen(
+    expectedLength: Int,
     strings: UiStrings,
     onSubmitPin: (String) -> Boolean
 ) {
+    val dotCount = expectedLength.coerceIn(4, 6)
     var pin by remember { mutableStateOf("") }
     var isError by remember { mutableStateOf(false) }
 
+    fun attemptUnlock(candidate: String) {
+        if (candidate.length < 4) return
+        val ok = onSubmitPin(candidate)
+        if (!ok) {
+            isError = true
+            pin = ""
+        }
+    }
+
     fun handleDigit(digit: String) {
-        if (pin.length >= 4) return
+        if (pin.length >= 6) return
         isError = false
         val updated = pin + digit
         pin = updated
-        if (updated.length == 4) {
-            val ok = onSubmitPin(updated)
-            if (!ok) {
-                isError = true
-                pin = ""
-            }
+        if (updated.length == dotCount) {
+            attemptUnlock(updated)
         }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(NavyDeep, NavyMid, Color(0xFF0A1D35))
-                )
-            )
+            .background(Brush.verticalGradient(listOf(NavyDeep, NavyMid, Color(0xFF0A1D35))))
     ) {
         Column(
             modifier = Modifier
@@ -93,123 +96,74 @@ fun PinLockScreen(
                     .border(1.5.dp, SkyLight.copy(alpha = 0.5f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = strings.pinLockTitle,
-                    tint = SkyLight,
-                    modifier = Modifier.size(34.dp)
-                )
+                Icon(Icons.Rounded.Lock, contentDescription = strings.pinLockTitle, tint = SkyLight, modifier = Modifier.size(34.dp))
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
-
-            Text(
-                text = strings.pinLockTitle,
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
-                textAlign = TextAlign.Center
-            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(strings.pinLockTitle, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = Color.White, textAlign = TextAlign.Center)
             Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = strings.pinLockSubtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFFBAE6FD),
-                textAlign = TextAlign.Center
-            )
+            Text(strings.pinLockSubtitle, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFBAE6FD), textAlign = TextAlign.Center)
+            Spacer(modifier = Modifier.height(26.dp))
 
-            Spacer(modifier = Modifier.height(28.dp))
-
-            // 4 PIN Dots
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                repeat(4) { index ->
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                repeat(dotCount) { index ->
                     val filled = index < pin.length
                     Box(
                         modifier = Modifier
-                            .size(18.dp)
+                            .size(16.dp)
                             .clip(CircleShape)
-                            .background(
-                                when {
-                                    isError -> WarningRose
-                                    filled -> SkyLight
-                                    else -> Color.White.copy(alpha = 0.18f)
-                                }
-                            )
-                            .border(
-                                width = 1.5.dp,
-                                color = if (isError) WarningRose else Color.White.copy(alpha = 0.5f),
-                                shape = CircleShape
-                            )
+                            .background(when { isError -> WarningRose; filled -> SkyLight; else -> Color.White.copy(alpha = 0.18f) })
+                            .border(1.5.dp, if (isError) WarningRose else Color.White.copy(alpha = 0.5f), CircleShape)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
+            Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = if (isError) strings.pinWrongError else " ",
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                 color = Color(0xFFFDA4AF),
                 textAlign = TextAlign.Center
             )
+            Spacer(modifier = Modifier.height(20.dp))
 
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Keypad Grid
             val rows = listOf(
                 listOf("1", "2", "3"),
                 listOf("4", "5", "6"),
                 listOf("7", "8", "9"),
-                listOf("", "0", "DEL")
+                listOf("DEL", "0", "OK")
             )
-            Column(
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 rows.forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                         row.forEach { key ->
                             when (key) {
-                                "" -> Spacer(modifier = Modifier.size(72.dp))
-                                "DEL" -> {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(72.dp)
-                                            .clip(CircleShape)
-                                            .clickable {
-                                                if (pin.isNotEmpty()) {
-                                                    pin = pin.dropLast(1)
-                                                    isError = false
-                                                }
-                                            }
-                                            .testTag("pin_backspace"),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.Backspace,
-                                            contentDescription = "Backspace",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(26.dp)
-                                        )
+                                "DEL" -> Box(
+                                    modifier = Modifier.size(70.dp).clip(CircleShape).clickable {
+                                        if (pin.isNotEmpty()) { pin = pin.dropLast(1); isError = false }
+                                    }.testTag("pin_backspace"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = "Backspace", tint = Color.White, modifier = Modifier.size(25.dp))
+                                }
+                                "OK" -> Surface(
+                                    modifier = Modifier.size(70.dp).clip(CircleShape).clickable(enabled = pin.length >= 4) {
+                                        attemptUnlock(pin)
+                                    },
+                                    shape = CircleShape,
+                                    color = if (pin.length >= 4) SuccessGreen else Color.White.copy(alpha = 0.08f)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.Check, contentDescription = "Unlock", tint = Color.White, modifier = Modifier.size(26.dp))
                                     }
                                 }
-                                else -> {
-                                    Surface(
-                                        modifier = Modifier
-                                            .size(72.dp)
-                                            .clip(CircleShape)
-                                            .clickable { handleDigit(key) }
-                                            .testTag("pin_key_$key"),
-                                        shape = CircleShape,
-                                        color = Color.White.copy(alpha = 0.12f)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = key,
-                                                fontSize = 26.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = Color.White
-                                            )
-                                        }
+                                else -> Surface(
+                                    modifier = Modifier.size(70.dp).clip(CircleShape).clickable { handleDigit(key) }.testTag("pin_key_$key"),
+                                    shape = CircleShape,
+                                    color = Color.White.copy(alpha = 0.12f)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(key, fontSize = 25.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                                     }
                                 }
                             }

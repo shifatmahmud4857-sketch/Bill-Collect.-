@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,6 +33,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
@@ -43,6 +46,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material3.Icon as M3Icon
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,11 +64,13 @@ import com.example.data.BillEntity
 import com.example.data.CustomerSummary
 import com.example.ui.UiStrings
 import com.example.ui.components.BillDatePickerModal
+import com.example.ui.components.rememberShowTimePicker
 import com.example.ui.theme.CardBorder
 import com.example.ui.theme.IceContainer
 import com.example.ui.theme.IceSoft
 import com.example.ui.theme.NavyDeep
 import com.example.ui.theme.NavyMid
+import com.example.ui.theme.PendingAmber
 import com.example.ui.theme.SkyBlue
 import com.example.ui.theme.SuccessContainer
 import com.example.ui.theme.SuccessGreen
@@ -84,8 +91,11 @@ fun NewBillScreen(
         digits: String,
         name: String,
         address: String,
+        prevBillAmount: Int,
         amount: Int,
+        prevPaymentStatus: Boolean,
         dateIso: String,
+        timeMillis: Long,
         onSavedReset: () -> Unit
     ) -> Unit
 ) {
@@ -94,24 +104,32 @@ fun NewBillScreen(
     var selectedAddress by remember { mutableStateOf(AppConstants.PREDEFINED_ADDRESSES.first()) }
     var addressExpanded by remember { mutableStateOf(false) }
 
+    var prevBillText by remember { mutableStateOf("") }
+    var prevPaymentStatus by remember { mutableStateOf(true) }
+
     var amountExpanded by remember { mutableStateOf(false) }
     var useCustomAmount by remember { mutableStateOf(false) }
-    var selectedPresetAmount by remember { mutableStateOf(500) }
+    var selectedPresetAmount by remember { mutableIntStateOf(500) }
     var customAmountText by remember { mutableStateOf("") }
 
     var collectionDate by remember { mutableStateOf(FormatUtils.todayIso()) }
+    val (nowH, nowM) = remember { FormatUtils.currentHourMinute() }
+    var hour24 by remember { mutableIntStateOf(nowH) }
+    var minute by remember { mutableIntStateOf(nowM) }
     var showDatePicker by remember { mutableStateOf(false) }
 
     var autoFilledFromHistory by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
-    // Auto-fill existing customer Name & Address when matching Customer ID is typed
+    val openTimePicker = rememberShowTimePicker(hour24, minute) { h, m -> hour24 = h; minute = m }
+
     LaunchedEffect(idDigits) {
         if (idDigits.isNotBlank()) {
             val found = lookupCustomerByDigits(idDigits)
             if (found != null) {
                 customerName = found.customerName
                 selectedAddress = found.address
+                prevBillText = found.amount.toString()
                 autoFilledFromHistory = true
             } else {
                 autoFilledFromHistory = false
@@ -123,9 +141,7 @@ fun NewBillScreen(
 
     val matchingSuggestions = remember(idDigits, existingCustomers) {
         if (idDigits.isBlank()) emptyList()
-        else existingCustomers.filter {
-            it.customerId.contains(idDigits, ignoreCase = true)
-        }.take(4)
+        else existingCustomers.filter { it.customerId.contains(idDigits, ignoreCase = true) }.take(4)
     }
 
     if (showDatePicker) {
@@ -138,10 +154,14 @@ fun NewBillScreen(
         )
     }
 
+    val nextReminderPreview = remember(collectionDate) {
+        val next = FormatUtils.computeNextCollectionDate(collectionDate)
+        val rem = FormatUtils.computeReminderDate(next)
+        Pair(next, rem)
+    }
+
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("new_bill_screen"),
+        modifier = Modifier.fillMaxSize().testTag("new_bill_screen"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -153,128 +173,59 @@ fun NewBillScreen(
                 border = BorderStroke(1.dp, CardBorder)
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Column {
-                        Text(
-                            text = strings.formTitle,
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                            color = NavyDeep
-                        )
-                        Text(
-                            text = strings.formIdHelper,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
+                        Text(strings.formTitle, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = NavyDeep)
+                        Text(strings.formIdHelper, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     }
 
-                    // 1. Customer ID (fixed non-deletable DI- prefix)
+                    // 1. Customer ID (fixed DI-)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "1. ${strings.customerId}",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = NavyDeep
-                        )
+                        Text("1. ${strings.customerId}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = NavyDeep)
                         OutlinedTextField(
                             value = idDigits,
-                            onValueChange = {
-                                idDigits = FormatUtils.sanitizeCustomerIdDigits(it)
-                                validationError = null
-                            },
+                            onValueChange = { idDigits = FormatUtils.sanitizeCustomerIdDigits(it); validationError = null },
                             placeholder = { Text(strings.formIdPlaceholder, color = TextMuted) },
                             leadingIcon = {
-                                Box(
-                                    modifier = Modifier
-                                        .padding(start = 8.dp)
-                                        .background(NavyDeep, RoundedCornerShape(8.dp))
-                                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        text = AppConstants.CUSTOMER_ID_PREFIX,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp
-                                    )
+                                Box(modifier = Modifier.padding(start = 8.dp).background(NavyDeep, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                    Text(AppConstants.CUSTOMER_ID_PREFIX, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                 }
                             },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = NavyDeep,
-                                unfocusedBorderColor = CardBorder,
-                                focusedContainerColor = IceSoft,
-                                unfocusedContainerColor = SurfaceWhite
-                            ),
+                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = NavyDeep, unfocusedBorderColor = CardBorder, focusedContainerColor = IceSoft, unfocusedContainerColor = SurfaceWhite),
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("input_customer_id")
+                            modifier = Modifier.fillMaxWidth().testTag("input_customer_id")
                         )
 
-                        // Quick search suggestions for existing IDs
                         AnimatedVisibility(visible = matchingSuggestions.isNotEmpty() && !autoFilledFromHistory) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(IceSoft, RoundedCornerShape(12.dp))
-                                    .padding(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
+                            Column(modifier = Modifier.fillMaxWidth().background(IceSoft, RoundedCornerShape(12.dp)).padding(6.dp)) {
                                 matchingSuggestions.forEach { customer ->
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                idDigits = FormatUtils.extractDigitsFromCustomerId(customer.customerId)
-                                                customerName = customer.customerName
-                                                selectedAddress = customer.latestAddress
-                                                autoFilledFromHistory = true
-                                            }
-                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        modifier = Modifier.fillMaxWidth().clickable {
+                                            idDigits = FormatUtils.extractDigitsFromCustomerId(customer.customerId)
+                                            customerName = customer.customerName
+                                            selectedAddress = customer.latestAddress
+                                            prevBillText = customer.latestBillAmount.toString()
+                                            autoFilledFromHistory = true
+                                        }.padding(horizontal = 10.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = customer.customerId,
-                                            fontWeight = FontWeight.Bold,
-                                            color = NavyDeep,
-                                            style = MaterialTheme.typography.labelLarge
-                                        )
+                                        Text(customer.customerId, fontWeight = FontWeight.Bold, color = NavyDeep, style = MaterialTheme.typography.labelLarge)
                                         Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "${customer.customerName} • ${customer.latestAddress}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = TextSecondary,
-                                            maxLines = 1
-                                        )
+                                        Text("${customer.customerName} • ${customer.latestAddress}", style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 1)
                                     }
                                 }
                             }
                         }
 
                         AnimatedVisibility(visible = autoFilledFromHistory) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = SuccessContainer
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.CheckCircle,
-                                        contentDescription = null,
-                                        tint = SuccessGreen,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = strings.formAutoFilled,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                        color = SuccessGreen
-                                    )
+                            Surface(shape = RoundedCornerShape(10.dp), color = SuccessContainer) {
+                                Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(16.dp))
+                                    Text(strings.formAutoFilled, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium), color = SuccessGreen)
                                 }
                             }
                         }
@@ -282,313 +233,215 @@ fun NewBillScreen(
 
                     // 2. Customer Name
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "2. ${strings.customerName}",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = NavyDeep
-                        )
+                        Text("2. ${strings.customerName}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = NavyDeep)
                         OutlinedTextField(
                             value = customerName,
-                            onValueChange = {
-                                customerName = it
-                                validationError = null
-                            },
+                            onValueChange = { customerName = it; validationError = null },
                             placeholder = { Text(strings.formNamePlaceholder, color = TextMuted) },
-                            leadingIcon = {
-                                Icon(Icons.Outlined.Person, contentDescription = null, tint = SkyBlue)
-                            },
+                            leadingIcon = { Icon(Icons.Outlined.Person, contentDescription = null, tint = SkyBlue) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = NavyDeep,
-                                unfocusedBorderColor = CardBorder
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("input_customer_name")
+                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = NavyDeep, unfocusedBorderColor = CardBorder),
+                            modifier = Modifier.fillMaxWidth().testTag("input_customer_name")
                         )
                     }
 
-                    // 3. Address Dropdown (Exact 8 predefined addresses)
+                    // 3. Customer Address (9 exact predefined addresses)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "3. ${strings.formSelectAddress}",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = NavyDeep
-                        )
-                        ExposedDropdownMenuBox(
-                            expanded = addressExpanded,
-                            onExpandedChange = { addressExpanded = !addressExpanded }
-                        ) {
+                        Text("3. ${strings.formSelectAddress}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = NavyDeep)
+                        ExposedDropdownMenuBox(expanded = addressExpanded, onExpandedChange = { addressExpanded = !addressExpanded }) {
                             OutlinedTextField(
-                                value = selectedAddress,
-                                onValueChange = {},
-                                readOnly = true,
-                                leadingIcon = {
-                                    Icon(Icons.Outlined.LocationOn, contentDescription = null, tint = SkyBlue)
-                                },
-                                trailingIcon = {
-                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = addressExpanded)
-                                },
+                                value = selectedAddress, onValueChange = {}, readOnly = true,
+                                leadingIcon = { Icon(Icons.Outlined.LocationOn, contentDescription = null, tint = SkyBlue) },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(addressExpanded) },
                                 shape = RoundedCornerShape(14.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = NavyDeep,
-                                    unfocusedBorderColor = CardBorder
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                                    .testTag("dropdown_address")
+                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = NavyDeep, unfocusedBorderColor = CardBorder),
+                                modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable).testTag("dropdown_address")
                             )
-                            ExposedDropdownMenu(
-                                expanded = addressExpanded,
-                                onDismissRequest = { addressExpanded = false }
-                            ) {
+                            ExposedDropdownMenu(expanded = addressExpanded, onDismissRequest = { addressExpanded = false }) {
                                 AppConstants.PREDEFINED_ADDRESSES.forEachIndexed { idx, addr ->
                                     DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = "${FormatUtils.formatCount(idx + 1, strings.lang)}. $addr",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = TextPrimary
-                                            )
-                                        },
-                                        onClick = {
-                                            selectedAddress = addr
-                                            addressExpanded = false
-                                        }
+                                        text = { Text("${FormatUtils.formatCount(idx + 1, strings.lang)}. $addr", color = TextPrimary) },
+                                        onClick = { selectedAddress = addr; addressExpanded = false }
                                     )
                                 }
                             }
                         }
                     }
 
-                    // 4. Bill Amount Dropdown (500..1500 + Custom Amount)
+                    // 4. Previous Bill Amount
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "4. ${strings.formSelectAmount}",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = NavyDeep
+                        Text("4. ${strings.formPreviousBill}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = NavyDeep)
+                        OutlinedTextField(
+                            value = prevBillText,
+                            onValueChange = { prevBillText = it.filter { c -> c.isDigit() } },
+                            placeholder = { Text("0", color = TextMuted) },
+                            leadingIcon = { Icon(Icons.Outlined.Payments, contentDescription = null, tint = NavyMid) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = NavyDeep, unfocusedBorderColor = CardBorder),
+                            modifier = Modifier.fillMaxWidth().testTag("input_previous_bill")
                         )
-                        ExposedDropdownMenuBox(
-                            expanded = amountExpanded,
-                            onExpandedChange = { amountExpanded = !amountExpanded }
-                        ) {
-                            val displayAmount = if (useCustomAmount) {
-                                strings.formCustomAmountOption
-                            } else {
-                                FormatUtils.formatTakaWord(selectedPresetAmount, strings.lang)
-                            }
+                    }
+
+                    // 5. Current Bill Amount Dropdown + Custom
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("5. ${strings.formCurrentBill}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = NavyDeep)
+                        ExposedDropdownMenuBox(expanded = amountExpanded, onExpandedChange = { amountExpanded = !amountExpanded }) {
                             OutlinedTextField(
-                                value = displayAmount,
-                                onValueChange = {},
-                                readOnly = true,
-                                leadingIcon = {
-                                    Icon(Icons.Outlined.Payments, contentDescription = null, tint = SkyBlue)
-                                },
-                                trailingIcon = {
-                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = amountExpanded)
-                                },
+                                value = if (useCustomAmount) strings.formCustomAmountOption else FormatUtils.formatTakaWord(selectedPresetAmount, strings.lang),
+                                onValueChange = {}, readOnly = true,
+                                leadingIcon = { Icon(Icons.Outlined.Payments, contentDescription = null, tint = SkyBlue) },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(amountExpanded) },
                                 shape = RoundedCornerShape(14.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = NavyDeep,
-                                    unfocusedBorderColor = CardBorder
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                                    .testTag("dropdown_amount")
+                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = NavyDeep, unfocusedBorderColor = CardBorder),
+                                modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable).testTag("dropdown_amount")
                             )
-                            ExposedDropdownMenu(
-                                expanded = amountExpanded,
-                                onDismissRequest = { amountExpanded = false }
-                            ) {
+                            ExposedDropdownMenu(expanded = amountExpanded, onDismissRequest = { amountExpanded = false }) {
                                 AppConstants.PRESET_AMOUNTS.forEach { amt ->
                                     DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = FormatUtils.formatTakaWord(amt, strings.lang),
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        },
-                                        onClick = {
-                                            useCustomAmount = false
-                                            selectedPresetAmount = amt
-                                            amountExpanded = false
-                                            validationError = null
-                                        }
+                                        text = { Text(FormatUtils.formatTakaWord(amt, strings.lang), fontWeight = FontWeight.Medium) },
+                                        onClick = { useCustomAmount = false; selectedPresetAmount = amt; amountExpanded = false; validationError = null }
                                     )
                                 }
                                 DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = strings.formCustomAmountOption,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SkyBlue
-                                        )
-                                    },
-                                    onClick = {
-                                        useCustomAmount = true
-                                        amountExpanded = false
-                                    }
+                                    text = { Text(strings.formCustomAmountOption, fontWeight = FontWeight.Bold, color = SkyBlue) },
+                                    onClick = { useCustomAmount = true; amountExpanded = false }
                                 )
                             }
                         }
-
                         AnimatedVisibility(visible = useCustomAmount) {
                             OutlinedTextField(
                                 value = customAmountText,
-                                onValueChange = {
-                                    customAmountText = it.filter { ch -> ch.isDigit() }
-                                    validationError = null
-                                },
+                                onValueChange = { customAmountText = it.filter { c -> c.isDigit() }; validationError = null },
                                 label = { Text(strings.formCustomAmountLabel) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 6.dp)
-                                    .testTag("input_custom_amount")
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).testTag("input_custom_amount")
                             )
                         }
                     }
 
-                    // 5. Collection Date
+                    // 6. Previous Payment Status (হ্যাঁ / না)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "5. ${strings.formCollectionDate}",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = NavyDeep
-                        )
-                        OutlinedButton(
-                            onClick = { showDatePicker = true },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp)
-                                .testTag("pick_date_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, CardBorder),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = IceSoft,
-                                contentColor = NavyDeep
+                        Text("6. ${strings.formPrevPayStatus}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = NavyDeep)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                            FilterChip(
+                                selected = prevPaymentStatus,
+                                onClick = { prevPaymentStatus = true },
+                                label = { Text("✓ ${strings.yesLabel}", fontWeight = FontWeight.Bold) },
+                                modifier = Modifier.weight(1f).testTag("prev_status_yes"),
+                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = SuccessGreen, selectedLabelColor = Color.White, containerColor = IceSoft)
                             )
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            FilterChip(
+                                selected = !prevPaymentStatus,
+                                onClick = { prevPaymentStatus = false },
+                                label = { Text("✗ ${strings.noLabel}", fontWeight = FontWeight.Bold) },
+                                modifier = Modifier.weight(1f).testTag("prev_status_no"),
+                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = PendingAmber, selectedLabelColor = Color.White, containerColor = IceSoft)
+                            )
+                        }
+                    }
+
+                    // 7. Date & 8. Time
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("7. ${strings.date}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = NavyDeep)
+                            OutlinedButton(
+                                onClick = { showDatePicker = true },
+                                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("pick_date_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, CardBorder),
+                                colors = ButtonDefaults.outlinedButtonColors(containerColor = IceSoft, contentColor = NavyDeep)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(Icons.Outlined.CalendarToday, contentDescription = null, tint = SkyBlue)
-                                    Text(
-                                        text = FormatUtils.formatDateReadable(collectionDate, strings.lang),
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = NavyDeep
-                                    )
-                                }
-                                Text(
-                                    text = strings.formPickDate,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = SkyBlue
-                                )
+                                Icon(Icons.Outlined.CalendarToday, contentDescription = null, tint = SkyBlue, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(FormatUtils.formatDateSlash(collectionDate, strings.lang), style = MaterialTheme.typography.labelLarge, color = NavyDeep)
                             }
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("8. ${strings.time}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = NavyDeep)
+                            OutlinedButton(
+                                onClick = openTimePicker,
+                                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("pick_time_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, CardBorder),
+                                colors = ButtonDefaults.outlinedButtonColors(containerColor = IceSoft, contentColor = NavyDeep)
+                            ) {
+                                M3Icon(Icons.Outlined.Schedule, contentDescription = null, tint = SkyBlue, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(FormatUtils.formatHourMinute(hour24, minute), style = MaterialTheme.typography.labelLarge, color = NavyDeep)
+                            }
+                        }
+                    }
+
+                    // Auto-Reminder Info Strip
+                    Surface(shape = RoundedCornerShape(12.dp), color = IceContainer, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            Text(
+                                text = "🔔 ${strings.dashUpcomingReminders}: ${FormatUtils.formatDateReadable(nextReminderPreview.second, strings.lang)}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = NavyDeep
+                            )
+                            Text(
+                                text = "Next Collection: ${FormatUtils.formatDateReadable(nextReminderPreview.first, strings.lang)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
+                            )
                         }
                     }
 
                     validationError?.let {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFFFFF1F2),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = it,
-                                color = WarningRose,
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                            )
+                        Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFFFFF1F2), modifier = Modifier.fillMaxWidth()) {
+                            Text(it, color = WarningRose, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                         }
                     }
 
-                    // 6. Save Bill Button
                     Button(
                         onClick = {
-                            val amount = if (useCustomAmount) {
-                                customAmountText.toIntOrNull() ?: 0
-                            } else {
-                                selectedPresetAmount
-                            }
+                            val amount = if (useCustomAmount) customAmountText.toIntOrNull() ?: 0 else selectedPresetAmount
                             when {
                                 idDigits.isBlank() -> validationError = strings.validationIdRequired
                                 customerName.isBlank() -> validationError = strings.validationNameRequired
                                 selectedAddress.isBlank() -> validationError = strings.validationAddressRequired
                                 amount <= 0 -> validationError = strings.validationAmountInvalid
                                 else -> {
+                                    val timeMillis = FormatUtils.combineDateAndTimeMillis(collectionDate, hour24, minute)
                                     onSubmitBill(
                                         idDigits,
                                         customerName,
                                         selectedAddress,
+                                        prevBillText.toIntOrNull() ?: 0,
                                         amount,
-                                        collectionDate
+                                        prevPaymentStatus,
+                                        collectionDate,
+                                        timeMillis
                                     ) {
-                                        // Reset cleanly for next collection
                                         idDigits = ""
                                         customerName = ""
+                                        prevBillText = ""
                                         customAmountText = ""
                                         useCustomAmount = false
                                         selectedPresetAmount = 500
+                                        prevPaymentStatus = true
                                         autoFilledFromHistory = false
                                         validationError = null
+                                        val (h, m) = FormatUtils.currentHourMinute()
+                                        hour24 = h; minute = m
                                     }
                                 }
                             }
                         },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .testTag("save_bill_button"),
+                        modifier = Modifier.fillMaxWidth().height(54.dp).testTag("save_bill_button"),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = NavyDeep)
                     ) {
                         Icon(Icons.Rounded.Save, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "6. ${strings.saveBillButton}",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White
-                        )
+                        Text(strings.saveBillButton, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
                     }
-                }
-            }
-        }
-
-        // Preview pill showing formatted Customer ID
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                color = IceContainer
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "${strings.customerId}: ${if (idDigits.isBlank()) "DI-___" else "DI-$idDigits"}",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = NavyDeep
-                    )
-                    val previewAmt = if (useCustomAmount) customAmountText.toIntOrNull() ?: 0 else selectedPresetAmount
-                    Text(
-                        text = FormatUtils.formatTaka(previewAmt, strings.lang),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = NavyMid
-                    )
                 }
             }
         }

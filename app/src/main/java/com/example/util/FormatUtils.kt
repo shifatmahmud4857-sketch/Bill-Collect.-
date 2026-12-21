@@ -38,27 +38,20 @@ object FormatUtils {
         if (language != AppLanguage.BANGLA) return input
         val sb = StringBuilder(input.length)
         for (ch in input) {
-            if (ch in '0'..'9') {
-                sb.append(banglaDigits[ch - '0'])
-            } else {
-                sb.append(ch)
-            }
+            if (ch in '0'..'9') sb.append(banglaDigits[ch - '0']) else sb.append(ch)
         }
         return sb.toString()
     }
 
-    fun formatNumber(value: Int, language: AppLanguage): String {
-        return toLocalizedDigits(formatIndianGrouping(value.toLong()), language)
-    }
+    fun formatNumber(value: Int, language: AppLanguage): String =
+        toLocalizedDigits(formatIndianGrouping(value.toLong()), language)
 
-    fun formatCount(value: Int, language: AppLanguage): String {
-        return toLocalizedDigits(value.toString(), language)
-    }
+    fun formatCount(value: Int, language: AppLanguage): String =
+        toLocalizedDigits(value.toString(), language)
 
     fun formatTaka(amount: Int, language: AppLanguage, includeSymbol: Boolean = true): String {
         val grouped = toLocalizedDigits(formatIndianGrouping(amount.toLong()), language)
         return when {
-            includeSymbol && language == AppLanguage.BANGLA -> "৳ $grouped"
             includeSymbol -> "৳ $grouped"
             language == AppLanguage.BANGLA -> "$grouped টাকা"
             else -> "$grouped BDT"
@@ -70,15 +63,10 @@ object FormatUtils {
         return if (language == AppLanguage.BANGLA) "$grouped টাকা" else "৳ $grouped"
     }
 
-    /**
-     * Bangladeshi / South Asian comma grouping: 1,23,45,678
-     */
     private fun formatIndianGrouping(number: Long): String {
         val isNegative = number < 0
         val digits = kotlin.math.abs(number).toString()
-        if (digits.length <= 3) {
-            return if (isNegative) "-$digits" else digits
-        }
+        if (digits.length <= 3) return if (isNegative) "-$digits" else digits
         val lastThree = digits.takeLast(3)
         val remaining = digits.dropLast(3)
         val sb = StringBuilder()
@@ -91,8 +79,7 @@ object FormatUtils {
                 count = 0
             }
         }
-        val prefix = sb.reverse().toString()
-        val result = "$prefix,$lastThree"
+        val result = "${sb.reverse()},$lastThree"
         return if (isNegative) "-$result" else result
     }
 
@@ -101,6 +88,31 @@ object FormatUtils {
     fun formatDateIso(millis: Long): String = isoDateFormat.format(Date(millis))
 
     fun formatTimeDisplay(millis: Long): String = timeFormat.format(Date(millis))
+
+    fun formatHourMinute(hour24: Int, minute: Int): String {
+        val cal = Calendar.getInstance()
+        cal.set(Calendar.HOUR_OF_DAY, hour24)
+        cal.set(Calendar.MINUTE, minute)
+        return timeFormat.format(cal.time)
+    }
+
+    fun currentHourMinute(): Pair<Int, Int> {
+        val cal = Calendar.getInstance()
+        return Pair(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+    }
+
+    fun combineDateAndTimeMillis(isoDate: String, hour24: Int, minute: Int): Long {
+        val (y, m, d) = parseDateParts(isoDate)
+        val cal = Calendar.getInstance()
+        cal.clear()
+        cal.set(y, m - 1, d, hour24, minute, 0)
+        return cal.timeInMillis
+    }
+
+    fun hourMinuteFromMillis(millis: Long): Pair<Int, Int> {
+        val cal = Calendar.getInstance().apply { timeInMillis = millis }
+        return Pair(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+    }
 
     fun parseDateParts(isoDate: String): Triple<Int, Int, Int> {
         val parts = isoDate.split("-")
@@ -115,9 +127,8 @@ object FormatUtils {
         }
     }
 
-    fun makeIsoDate(year: Int, month: Int, day: Int): String {
-        return String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
-    }
+    fun makeIsoDate(year: Int, month: Int, day: Int): String =
+        String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
 
     fun currentYear(): Int = Calendar.getInstance().get(Calendar.YEAR)
 
@@ -140,34 +151,28 @@ object FormatUtils {
     fun formatDateReadable(isoDate: String, language: AppLanguage): String {
         val (y, m, d) = parseDateParts(isoDate)
         val dayStr = String.format(Locale.US, "%02d", d)
-        val monthStr = monthName(m, language)
-        val raw = "$dayStr $monthStr $y"
-        return toLocalizedDigits(raw, language)
+        return toLocalizedDigits("$dayStr ${monthName(m, language)} $y", language)
     }
 
     fun formatDayMonth(isoDate: String, language: AppLanguage): String {
         val (_, m, d) = parseDateParts(isoDate)
         val dayStr = String.format(Locale.US, "%02d", d)
-        val raw = "$dayStr ${monthName(m, language)}"
-        return toLocalizedDigits(raw, language)
+        return toLocalizedDigits("$dayStr ${monthName(m, language)}", language)
     }
 
     fun formatDateSlash(isoDate: String, language: AppLanguage): String {
         val (y, m, d) = parseDateParts(isoDate)
-        val raw = String.format(Locale.US, "%02d/%02d/%04d", d, m, y)
-        return toLocalizedDigits(raw, language)
+        return toLocalizedDigits(String.format(Locale.US, "%02d/%02d/%04d", d, m, y), language)
     }
 
-    fun formatMonthYear(year: Int, month: Int, language: AppLanguage): String {
-        val raw = "${monthName(month, language)} $year"
-        return toLocalizedDigits(raw, language)
-    }
+    fun formatMonthYear(year: Int, month: Int, language: AppLanguage): String =
+        toLocalizedDigits("${monthName(month, language)} $year", language)
 
     fun shiftDateByDays(isoDate: String, deltaDays: Int): String {
         val (y, m, d) = parseDateParts(isoDate)
         val cal = Calendar.getInstance()
         cal.clear()
-        cal.set(year = y, month = m - 1, date = d)
+        cal.set(y, m - 1, d)
         cal.add(Calendar.DAY_OF_MONTH, deltaDays)
         return formatDateIso(cal.timeInMillis)
     }
@@ -175,15 +180,32 @@ object FormatUtils {
     fun shiftMonth(year: Int, month: Int, deltaMonths: Int): Pair<Int, Int> {
         val cal = Calendar.getInstance()
         cal.clear()
-        cal.set(year = year, month = month - 1, date = 1)
+        cal.set(year, month - 1, 1)
         cal.add(Calendar.MONTH, deltaMonths)
         return Pair(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
     }
 
-    private fun Calendar.set(year: Int, month: Int, date: Int) {
-        this.set(Calendar.YEAR, year)
-        this.set(Calendar.MONTH, month)
-        this.set(Calendar.DAY_OF_MONTH, date)
+    /**
+     * Exact Next Collection Date (+1 month clamped safely to end of target month).
+     * Example: 2026-12-21 -> 2027-01-21
+     * Example: 2027-01-10 -> 2027-02-10
+     * Example: 2027-03-05 -> 2027-04-05
+     */
+    fun computeNextCollectionDate(collectionDateIso: String): String {
+        val (y, m, d) = parseDateParts(collectionDateIso)
+        val (ny, nm) = shiftMonth(y, m, 1)
+        val maxDay = daysInMonth(ny, nm)
+        return makeIsoDate(ny, nm, d.coerceAtMost(maxDay))
+    }
+
+    /**
+     * Reminder date is strictly 1 day before next collection date.
+     * Example: 2027-01-21 -> 2027-01-20
+     * Example: 2027-02-10 -> 2027-02-09
+     * Example: 2027-04-05 -> 2027-04-04
+     */
+    fun computeReminderDate(nextCollectionDateIso: String): String {
+        return shiftDateByDays(nextCollectionDateIso, -1)
     }
 
     fun isoDateFromPickerUtcMillis(utcMillis: Long): String {
@@ -204,15 +226,10 @@ object FormatUtils {
         return cal.timeInMillis
     }
 
-    fun sanitizeCustomerIdDigits(raw: String): String {
-        return raw.filter { it.isDigit() }
-    }
+    fun sanitizeCustomerIdDigits(raw: String): String = raw.filter { it.isDigit() }
 
-    fun buildCustomerId(digits: String): String {
-        return "DI-${digits.trim()}"
-    }
+    fun buildCustomerId(digits: String): String = "DI-${digits.trim()}"
 
-    fun extractDigitsFromCustomerId(customerId: String): String {
-        return customerId.removePrefix("DI-").removePrefix("di-").filter { it.isDigit() }
-    }
+    fun extractDigitsFromCustomerId(customerId: String): String =
+        customerId.removePrefix("DI-").removePrefix("di-").filter { it.isDigit() }
 }

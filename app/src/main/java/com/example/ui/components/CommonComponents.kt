@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.app.TimePickerDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,10 +18,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -43,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -51,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.AppConstants
 import com.example.data.BillEntity
+import com.example.data.ExpenseEntity
 import com.example.ui.UiStrings
 import com.example.ui.theme.CardBorder
 import com.example.ui.theme.IceContainer
@@ -79,7 +82,7 @@ fun DeveloperFooter(
     darkStyle: Boolean = false
 ) {
     val bgColor = if (darkStyle) NavyDeep else SurfaceWhite
-    val borderColor = if (darkStyle) Color.White.copy(alpha = 0.12f) else CardBorder
+    val borderColor = if (darkStyle) Color.White.copy(alpha = 0.14f) else CardBorder
     val primaryColor = if (darkStyle) Color.White else NavyDeep
     val secondaryColor = if (darkStyle) Color(0xFFBAE6FD) else TextSecondary
 
@@ -91,29 +94,22 @@ fun DeveloperFooter(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 5.dp),
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    text = "${AppConstants.DEVELOPER_BY} ",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = secondaryColor
-                )
-                Text(
-                    text = AppConstants.DEVELOPER_NAME,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = primaryColor
-                )
-                Text(
-                    text = "  •  Contact: ${AppConstants.DEVELOPER_CONTACT}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = secondaryColor
-                )
-            }
+            Text(
+                text = "${AppConstants.DEVELOPER_BY} ${AppConstants.DEVELOPER_NAME}",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = primaryColor,
+                maxLines = 1
+            )
+            Text(
+                text = "${AppConstants.DEVELOPER_LOCATION}  •  Contact: ${AppConstants.DEVELOPER_CONTACT}",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = secondaryColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -129,57 +125,39 @@ fun StatMetricCard(
     subtitle: String? = null,
     onClick: (() -> Unit)? = null
 ) {
-    val cardModifier = if (onClick != null) {
-        modifier.clickable(onClick = onClick)
-    } else modifier
-
+    val cardModifier = if (onClick != null) modifier.clickable(onClick = onClick) else modifier
     Surface(
         modifier = cardModifier,
         shape = RoundedCornerShape(16.dp),
         color = SurfaceWhite,
-        border = BorderStroke(1.dp, CardBorder),
-        tonalElevation = 0.dp
+        border = BorderStroke(1.dp, CardBorder)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp)
+                .padding(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(containerColor),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(containerColor),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(19.dp))
             }
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 19.sp
-                ),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 17.5.sp),
                 color = TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(1.dp))
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
                 color = TextSecondary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -219,12 +197,7 @@ fun StatusPill(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = textColor,
-                    modifier = Modifier.size(12.dp)
-                )
+                Icon(icon, contentDescription = null, tint = textColor, modifier = Modifier.size(12.dp))
             }
             Text(
                 text = text,
@@ -281,24 +254,19 @@ fun EmptyStateCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 32.dp, horizontal = 20.dp),
+                .padding(vertical = 28.dp, horizontal = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(52.dp)
                     .clip(CircleShape)
                     .background(IceSoft),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = NavyMid.copy(alpha = 0.6f),
-                    modifier = Modifier.size(28.dp)
-                )
+                Icon(icon, contentDescription = null, tint = NavyMid.copy(alpha = 0.6f), modifier = Modifier.size(26.dp))
             }
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = message,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
@@ -307,12 +275,7 @@ fun EmptyStateCard(
             )
             if (!hint.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = hint,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextMuted,
-                    textAlign = TextAlign.Center
-                )
+                Text(text = hint, style = MaterialTheme.typography.bodySmall, color = TextMuted, textAlign = TextAlign.Center)
             }
         }
     }
@@ -335,17 +298,13 @@ fun BillRecordCard(
             .testTag("bill_card_${bill.customerId}"),
         shape = RoundedCornerShape(16.dp),
         color = SurfaceWhite,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (bill.isDuplicate) WarningBorder else CardBorder
-        )
+        border = BorderStroke(1.dp, if (bill.isDuplicate) WarningBorder else CardBorder)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 8.dp)
+                .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 6.dp)
         ) {
-            // Top Row: ID pill + Name + Amount
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -365,11 +324,7 @@ fun BillRecordCard(
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable(onClick = onCustomerClick)
-                ) {
+                Column(modifier = Modifier.weight(1f).clickable(onClick = onCustomerClick)) {
                     Text(
                         text = bill.customerName,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -377,16 +332,8 @@ fun BillRecordCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.LocationOn,
-                            contentDescription = null,
-                            tint = SkyBlue,
-                            modifier = Modifier.size(13.dp)
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Icon(Icons.Outlined.LocationOn, contentDescription = null, tint = SkyBlue, modifier = Modifier.size(13.dp))
                         Text(
                             text = bill.address,
                             style = MaterialTheme.typography.bodySmall,
@@ -397,16 +344,24 @@ fun BillRecordCard(
                     }
                 }
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = FormatUtils.formatTaka(bill.amount, lang),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = NavyDeep
-                )
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = FormatUtils.formatTaka(bill.amount, lang),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = NavyDeep
+                    )
+                    if (bill.previousBillAmount > 0) {
+                        Text(
+                            text = "${strings.formPreviousBill.take(10)}: ${FormatUtils.formatTaka(bill.previousBillAmount, lang)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // Middle Row: Date + Duplicate badge + Handover Status Pill
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -414,18 +369,19 @@ fun BillRecordCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.CalendarToday,
-                    contentDescription = null,
-                    tint = TextMuted,
-                    modifier = Modifier.size(13.dp)
-                )
+                Icon(Icons.Outlined.CalendarToday, contentDescription = null, tint = TextMuted, modifier = Modifier.size(13.dp))
                 Text(
                     text = "${FormatUtils.formatDateSlash(bill.collectionDate, lang)} • ${FormatUtils.formatTimeDisplay(bill.collectionTimeMillis)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextMuted
                 )
                 Spacer(modifier = Modifier.weight(1f))
+                StatusPill(
+                    text = "${strings.formPrevPayStatus.take(9)}: ${if (bill.previousPaymentStatus) strings.yesLabel else strings.noLabel}",
+                    textColor = if (bill.previousPaymentStatus) SuccessGreen else PendingAmber,
+                    backgroundColor = if (bill.previousPaymentStatus) SuccessContainer else PendingContainer,
+                    borderColor = if (bill.previousPaymentStatus) SuccessBorder else PendingBorder
+                )
                 if (bill.isDuplicate) {
                     StatusPill(
                         text = strings.duplicateTag,
@@ -437,13 +393,9 @@ fun BillRecordCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
-            // Bottom Action Row: Handover Checkbox + Edit + Delete (48dp touch targets)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -455,10 +407,7 @@ fun BillRecordCard(
                     Checkbox(
                         checked = bill.isHandedOver,
                         onCheckedChange = { onToggleHandover() },
-                        colors = CheckboxDefaults.colors(
-                            checkedColor = SuccessGreen,
-                            uncheckedColor = PendingAmber
-                        )
+                        colors = CheckboxDefaults.colors(checkedColor = SuccessGreen, uncheckedColor = PendingAmber)
                     )
                     StatusPill(
                         text = if (bill.isHandedOver) strings.handedOver else strings.pendingHandover,
@@ -468,27 +417,95 @@ fun BillRecordCard(
                         icon = if (bill.isHandedOver) Icons.Rounded.CheckCircle else Icons.Outlined.Schedule
                     )
                 }
-                IconButton(
-                    onClick = onEditClick,
-                    modifier = Modifier.testTag("edit_bill_${bill.id}")
+                IconButton(onClick = onEditClick, modifier = Modifier.testTag("edit_bill_${bill.id}")) {
+                    Icon(Icons.Outlined.Edit, contentDescription = strings.edit, tint = NavyMid, modifier = Modifier.size(20.dp))
+                }
+                IconButton(onClick = onDeleteClick, modifier = Modifier.testTag("delete_bill_${bill.id}")) {
+                    Icon(Icons.Outlined.Delete, contentDescription = strings.delete, tint = WarningRose, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ExpenseRecordCard(
+    expense: ExpenseEntity,
+    strings: UiStrings,
+    onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val lang = strings.lang
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("expense_card_${expense.id}"),
+        shape = RoundedCornerShape(16.dp),
+        color = SurfaceWhite,
+        border = BorderStroke(1.dp, CardBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 6.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = WarningContainer,
+                    border = BorderStroke(0.7.dp, WarningBorder)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Edit,
-                        contentDescription = strings.edit,
-                        tint = NavyMid,
-                        modifier = Modifier.size(20.dp)
+                    Text(
+                        text = expense.category,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = WarningRose,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
-                IconButton(
-                    onClick = onDeleteClick,
-                    modifier = Modifier.testTag("delete_bill_${bill.id}")
+                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    text = FormatUtils.formatTaka(expense.amount, lang),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = WarningRose
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = expense.description.ifBlank { expense.category },
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = TextPrimary
+            )
+            if (expense.note.isNotBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Delete,
-                        contentDescription = strings.delete,
-                        tint = WarningRose,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Icon(Icons.Outlined.Notes, contentDescription = null, tint = TextMuted, modifier = Modifier.size(13.dp))
+                    Text(text = expense.note, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.CalendarToday, contentDescription = null, tint = TextMuted, modifier = Modifier.size(13.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "${FormatUtils.formatDateSlash(expense.expenseDate, lang)} • ${FormatUtils.formatTimeDisplay(expense.expenseTimeMillis)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onEditClick) {
+                    Icon(Icons.Outlined.Edit, contentDescription = strings.edit, tint = NavyMid, modifier = Modifier.size(20.dp))
+                }
+                IconButton(onClick = onDeleteClick) {
+                    Icon(Icons.Outlined.Delete, contentDescription = strings.delete, tint = WarningRose, modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -513,21 +530,33 @@ fun BillDatePickerModal(
             TextButton(
                 onClick = {
                     val millis = state.selectedDateMillis
-                    if (millis != null) {
-                        onDateSelected(FormatUtils.isoDateFromPickerUtcMillis(millis))
-                    }
+                    if (millis != null) onDateSelected(FormatUtils.isoDateFromPickerUtcMillis(millis))
                     onDismiss()
                 }
-            ) {
-                Text(confirmText, fontWeight = FontWeight.Bold, color = NavyDeep)
-            }
+            ) { Text(confirmText, fontWeight = FontWeight.Bold, color = NavyDeep) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(dismissText, color = TextSecondary)
-            }
+            TextButton(onClick = onDismiss) { Text(dismissText, color = TextSecondary) }
         }
     ) {
         DatePicker(state = state)
+    }
+}
+
+@Composable
+fun rememberShowTimePicker(
+    hour: Int,
+    minute: Int,
+    onTimePicked: (Int, Int) -> Unit
+): () -> Unit {
+    val context = LocalContext.current
+    return {
+        TimePickerDialog(
+            context,
+            { _, selectedHour, selectedMinute -> onTimePicked(selectedHour, selectedMinute) },
+            hour,
+            minute,
+            false
+        ).show()
     }
 }

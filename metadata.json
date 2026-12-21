@@ -1,0 +1,6 @@
+{
+  "name": "Bill Collect",
+  "description": "Offline WiFi and ISP bill collection management app for daily tracking, customer history, office handover, and PDF reports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
